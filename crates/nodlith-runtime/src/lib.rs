@@ -117,6 +117,11 @@ impl Workspace {
         self.vault.is_some()
     }
 
+    /// The canonical root of the open vault, if any.
+    pub fn root(&self) -> Option<&Path> {
+        self.root.as_deref()
+    }
+
     pub fn open(&mut self, path: &Path) -> Result<VaultSummaryDto, RuntimeError> {
         let root = nodlith_core::paths::canonicalize(path)
             .map_err(|error| RuntimeError::io(path, error))?;

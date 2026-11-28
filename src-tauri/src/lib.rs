@@ -38,6 +38,8 @@ pub fn run() {
             backend::write_settings,
             backend::reset_settings,
             backend::updater_ready,
+            backend::read_session,
+            backend::write_session,
             updater::check_update,
             updater::install_update
         ])

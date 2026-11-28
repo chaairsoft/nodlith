@@ -157,3 +157,12 @@ export interface UiSettings {
   updatePrompted: boolean;
   lastUpdateCheck: number | null;
 }
+
+/** Interface state restored for a vault. */
+export interface Session {
+  version: number;
+  tabs: string[];
+  active: string | null;
+  modes: Record<string, ViewMode>;
+  expanded: string[];
+}
