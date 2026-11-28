@@ -48,7 +48,7 @@ jobs:
         run: npm run bundle:deb
 
       - name: Upload Linux artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nodlith-linux-deb
           if-no-files-found: error
@@ -86,7 +86,7 @@ jobs:
         run: npm run bundle:windows:portable
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nodlith-windows
           if-no-files-found: error
