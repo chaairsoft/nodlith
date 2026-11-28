@@ -1,7 +1,12 @@
 import type { MessageKey } from "./i18n";
 import type { UpdateFailure, UpdateFailureReason } from "../types";
 
-const REASONS: ReadonlySet<string> = new Set(["unreachable", "invalid", "failed"]);
+const REASONS: ReadonlySet<string> = new Set([
+  "unreachable",
+  "invalid",
+  "failed",
+  "cancelled",
+]);
 
 /**
  * Message for a failed update check, grouped by what the user can do about it.

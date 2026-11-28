@@ -178,5 +178,15 @@
   "searchModeFiles": "Files",
   "searchModeContent": "Content",
   "searchContentHint": "Type at least two characters to search inside notes.",
-  "searchContentPlaceholder": "Search inside notes…"
+  "searchContentPlaceholder": "Search inside notes…",
+  "updateBadgeDownloading": "Update {percent}%",
+  "updateReadyBadge": "Update ready",
+  "updateReadyTitle": "Update ready to install",
+  "updateReadyHint": "The download is verified. Restart to finish installing.",
+  "installAndRestart": "Install and restart",
+  "continueInBackground": "Continue in background",
+  "cancelDownload": "Cancel download",
+  "updateCancelled": "Update download cancelled.",
+  "updateReadyNotice": "Update downloaded. Install it from the status bar.",
+  "updatesDownloading": "Downloading the update…"
 }

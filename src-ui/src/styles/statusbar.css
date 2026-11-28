@@ -28,6 +28,23 @@
   flex: 1;
 }
 
+.status-update {
+  border: none;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.status-update:hover {
+  background: var(--accent);
+  color: var(--accent-contrast, #fff);
+}
+
 .status-separator {
   width: 1px;
   height: 10px;

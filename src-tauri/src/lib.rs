@@ -41,7 +41,9 @@ pub fn run() {
             backend::read_session,
             backend::write_session,
             updater::check_update,
-            updater::install_update
+            updater::download_update,
+            updater::install_downloaded,
+            updater::cancel_update
         ])
         .setup(|app| {
             if cfg!(debug_assertions) {

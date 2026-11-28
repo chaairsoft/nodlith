@@ -178,5 +178,15 @@
   "searchModeFiles": "الملفات",
   "searchModeContent": "المحتوى",
   "searchContentHint": "اكتب حرفين على الأقل للبحث داخل الملاحظات.",
-  "searchContentPlaceholder": "ابحث داخل الملاحظات…"
+  "searchContentPlaceholder": "ابحث داخل الملاحظات…",
+  "updateBadgeDownloading": "تحديث {percent}%",
+  "updateReadyBadge": "التحديث جاهز",
+  "updateReadyTitle": "التحديث جاهز للتثبيت",
+  "updateReadyHint": "تم التحقق من التنزيل. أعد التشغيل لإكمال التثبيت.",
+  "installAndRestart": "تثبيت وإعادة التشغيل",
+  "continueInBackground": "متابعة في الخلفية",
+  "cancelDownload": "إلغاء التنزيل",
+  "updateCancelled": "أُلغي تنزيل التحديث.",
+  "updateReadyNotice": "نُزّل التحديث. ثبّته من شريط الحالة.",
+  "updatesDownloading": "جارٍ تنزيل التحديث…"
 }

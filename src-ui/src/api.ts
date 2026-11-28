@@ -63,6 +63,8 @@ export const api = {
   readSession: () => invoke<Session | null>("read_session"),
   writeSession: (session: Session) =>
     invoke<void>("write_session", { session }),
-  installUpdate: (onEvent: Channel<UpdateProgress>) =>
-    invoke<void>("install_update", { onEvent }),
+  downloadUpdate: (onEvent: Channel<UpdateProgress>) =>
+    invoke<{ version: string }>("download_update", { onEvent }),
+  installDownloaded: () => invoke<void>("install_downloaded"),
+  cancelUpdate: () => invoke<void>("cancel_update"),
 };
