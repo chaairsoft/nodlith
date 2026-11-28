@@ -6,6 +6,20 @@ in-app update dialog displays.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-28
+
+### Added
+
+- Session restore: open tabs, the active note, each tab's edit or preview mode,
+  and expanded folders come back after a restart. A session is stored per vault
+  in the app config directory, never inside the notes, and notes that were
+  renamed or deleted are skipped.
+
+### Changed
+
+- The release pipeline uses `actions/download-artifact@v8`. The publish job is
+  skipped during a manual dry run, so this release is its first real exercise.
+
 ## [0.1.0] - 2026-11-28
 
 First release. A local-first Markdown workspace where the notes on disk are the

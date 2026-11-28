@@ -5,7 +5,7 @@ use nodlith_core::dto::{
     UnresolvedLinkDto, VaultSummaryDto,
 };
 use nodlith_runtime::{RuntimeError, SharedWorkspace, TrashEntryDto};
-use nodlith_settings::{Settings, SettingsStore};
+use nodlith_settings::{Session, SessionStore, Settings, SettingsStore};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 #[tauri::command]
@@ -331,6 +331,53 @@ pub fn updater_ready(app: AppHandle) -> bool {
     let key_ready = !pubkey.is_empty() && !pubkey.contains("PLACEHOLDER");
     let url_ready = !endpoint.is_empty() && !endpoint.contains("/OWNER/");
     key_ready && url_ready
+}
+
+fn session_store(app: &AppHandle, vault: &Path) -> Result<SessionStore, RuntimeError> {
+    let directory = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })?;
+    Ok(SessionStore::in_directory(&directory, vault))
+}
+
+/// Restore the interface session saved for the open vault, if any.
+#[tauri::command]
+pub fn read_session(
+    state: State<'_, SharedWorkspace>,
+    app: AppHandle,
+) -> Result<Option<Session>, RuntimeError> {
+    let root = state.lock()?.root().map(Path::to_path_buf);
+    let Some(root) = root else {
+        return Ok(None);
+    };
+
+    session_store(&app, &root)?
+        .load()
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })
+}
+
+/// Persist the interface session for the open vault.
+#[tauri::command]
+pub fn write_session(
+    state: State<'_, SharedWorkspace>,
+    app: AppHandle,
+    session: Session,
+) -> Result<(), RuntimeError> {
+    let root = state.lock()?.root().map(Path::to_path_buf);
+    let Some(root) = root else {
+        return Ok(());
+    };
+
+    session_store(&app, &root)?
+        .save(&session)
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })
 }
 
 #[tauri::command]

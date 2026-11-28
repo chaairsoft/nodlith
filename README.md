@@ -27,6 +27,7 @@
 ### Vaults and files
 
 - Open any folder as a vault; the last vault is restored on launch.
+- Open tabs, the active note, and expanded folders return after a restart.
 - Plain Markdown only: `.md` / `.markdown`, folders, and attachments beside notes.
 - Vault scan with warnings for unreadable entries; symlinks are skipped.
 - Create, rename, move, and delete notes and folders.

@@ -10,6 +10,10 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+mod session;
+
+pub use session::{SESSION_VERSION, Session, SessionStore};
+
 /// Current settings schema version.
 ///
 /// Bumped when a persisted value changes meaning or needs a one-time migration.

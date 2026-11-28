@@ -6,6 +6,7 @@ import type {
   NoteMeta,
   SavedNote,
   SearchHit,
+  Session,
   TagGroup,
   TrashEntry,
   UiSettings,
@@ -59,6 +60,9 @@ export const api = {
   resetSettings: () => invoke<UiSettings>("reset_settings"),
   updaterReady: () => invoke<boolean>("updater_ready"),
   checkUpdate: () => invoke<UpdateCheck>("check_update"),
+  readSession: () => invoke<Session | null>("read_session"),
+  writeSession: (session: Session) =>
+    invoke<void>("write_session", { session }),
   installUpdate: (onEvent: Channel<UpdateProgress>) =>
     invoke<void>("install_update", { onEvent }),
 };
