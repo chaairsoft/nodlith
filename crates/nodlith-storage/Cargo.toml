@@ -1,0 +1,11 @@
+[package]
+name = "nodlith-storage"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Nodlith filesystem scanning, reads, writes, and index building"
+license = "MIT"
+publish = false
+
+[dependencies]
+nodlith-core = { path = "../nodlith-core" }

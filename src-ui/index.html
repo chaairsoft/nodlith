@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nodlith</title>
+    <script>
+      (function () {
+        try {
+          var theme = localStorage.getItem("nodlith.theme");
+          if (theme === "light" || theme === "dark") {
+            document.documentElement.dataset.theme = theme;
+          }
+          var language = localStorage.getItem("nodlith.language");
+          if (language === "ar" || language === "en") {
+            document.documentElement.lang = language;
+            document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
+          }
+        } catch (error) {
+          /* localStorage can be unavailable; defaults are fine. */
+        }
+      })();
+    </script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #0d1117;
+      }
+
+      html[data-theme="light"],
+      html[data-theme="light"] body {
+        background: #f5f7fa;
+      }
+
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        background:
+          radial-gradient(circle at 50% 34%, rgba(129, 140, 248, 0.16), transparent 46%),
+          radial-gradient(circle at 12% 88%, rgba(56, 189, 248, 0.1), transparent 42%),
+          #0d1117;
+        color: #e5e7eb;
+        font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+        opacity: 1;
+        transition: opacity 0.35s ease, visibility 0.35s ease;
+      }
+
+      html[data-theme="light"] #splash {
+        background:
+          radial-gradient(circle at 50% 34%, rgba(79, 70, 229, 0.14), transparent 48%),
+          radial-gradient(circle at 12% 88%, rgba(14, 165, 233, 0.1), transparent 42%),
+          #f5f7fa;
+        color: #111827;
+      }
+
+      #splash.is-hidden {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+
+      .splash-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        padding: 24px;
+        animation: splash-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+
+      .splash-logo {
+        width: 78px;
+        height: 78px;
+        filter: drop-shadow(0 14px 28px rgba(129, 140, 248, 0.28));
+        animation: splash-pop 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+
+      .splash-logo svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+
+      .splash-word {
+        margin-top: 2px;
+        font-size: 30px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        line-height: 1;
+      }
+
+      .splash-tag {
+        font-size: 12.5px;
+        color: #8b949e;
+        letter-spacing: 0.01em;
+      }
+
+      html[data-theme="light"] .splash-tag {
+        color: #64748b;
+      }
+
+      .splash-bar {
+        position: relative;
+        width: 148px;
+        height: 3px;
+        margin-top: 10px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.22);
+      }
+
+      .splash-bar span {
+        position: absolute;
+        inset-block: 0;
+        width: 42%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #818cf8, #38bdf8);
+        animation: splash-slide 1.15s ease-in-out infinite;
+      }
+
+      @keyframes splash-rise {
+        from {
+          opacity: 0;
+          transform: translateY(10px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      @keyframes splash-pop {
+        from {
+          opacity: 0;
+          transform: scale(0.86);
+        }
+        to {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+
+      @keyframes splash-slide {
+        0% {
+          inset-inline-start: -45%;
+        }
+        100% {
+          inset-inline-start: 105%;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .splash-card,
+        .splash-logo,
+        .splash-bar span {
+          animation: none;
+        }
+
+        .splash-bar span {
+          inset-inline-start: 30%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="splash" role="status" aria-live="polite" aria-label="Loading Nodlith">
+      <div class="splash-card">
+        <div class="splash-logo" aria-hidden="true">
+          <svg viewBox="0 0 64 64" fill="none">
+            <defs>
+              <linearGradient id="splash-gradient" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#a5b4fc" />
+                <stop offset="1" stop-color="#38bdf8" />
+              </linearGradient>
+            </defs>
+            <rect
+              x="4.5"
+              y="4.5"
+              width="55"
+              height="55"
+              rx="16"
+              stroke="url(#splash-gradient)"
+              stroke-width="2"
+              opacity="0.55"
+            />
+            <path
+              d="M21 45V19l22 26V19"
+              stroke="url(#splash-gradient)"
+              stroke-width="4.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </div>
+        <div class="splash-word">Nodlith</div>
+        <div class="splash-tag" dir="auto">Markdown workspace · مساحة عمل محلية</div>
+        <div class="splash-bar" aria-hidden="true"><span></span></div>
+      </div>
+    </div>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

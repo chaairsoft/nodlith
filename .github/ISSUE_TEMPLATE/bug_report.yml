@@ -1,0 +1,74 @@
+name: Bug report
+description: Something in the app is broken or behaves unexpectedly
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please do not include private note content or
+        personal file paths. Security problems belong in the private advisory
+        channel described in SECURITY.md.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a vault with ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: vault
+    attributes:
+      label: Vault shape
+      description: Rough size and layout (note count, folders, symlinks, unusual names). Do not paste note bodies.
+      placeholder: "e.g. ~800 notes, 12 folders, one symlinked folder"
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - Debian package (.deb)
+        - AppImage
+        - Windows installer (NSIS)
+        - Portable executable
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Nodlith version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and WebView
+      placeholder: "Windows 11 23H2 / WebView2 125; or Debian 13 / WebKitGTK 2.48"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Redact note content, usernames, and paths before pasting.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues for the same problem.
+          required: true
+        - label: This is not a security vulnerability.
+          required: true

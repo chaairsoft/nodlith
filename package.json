@@ -1,0 +1,18 @@
+{
+  "name": "nodlith",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "ui:dev": "npm --prefix src-ui run dev",
+    "ui:build": "npm --prefix src-ui run build",
+    "tauri": "npx --prefix src-ui tauri",
+    "dev": "npx --prefix src-ui tauri dev",
+    "build": "npx --prefix src-ui tauri build",
+    "ui:test": "npm --prefix src-ui test",
+    "bundle:deb": "npx --prefix src-ui tauri build --bundles deb",
+    "bundle:appimage": "npx --prefix src-ui tauri build --bundles appimage",
+    "bundle:windows": "npx --prefix src-ui tauri build --bundles nsis",
+    "bundle:windows:portable": "npx --prefix src-ui tauri build --no-bundle"
+  },
+  "license": "MIT"
+}

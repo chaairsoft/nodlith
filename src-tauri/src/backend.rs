@@ -1,0 +1,390 @@
+use std::path::{Path, PathBuf};
+
+use nodlith_core::dto::{
+    GraphDto, NoteDocumentDto, NoteSummaryDto, SavedNoteDto, SearchHitDto, TagGroupDto,
+    UnresolvedLinkDto, VaultSummaryDto,
+};
+use nodlith_runtime::{RuntimeError, SharedWorkspace, TrashEntryDto};
+use nodlith_settings::{Settings, SettingsStore};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+#[tauri::command]
+pub fn default_vault(app: AppHandle) -> Result<Option<String>, RuntimeError> {
+    let stored = settings_store(&app)?.load().ok().flatten();
+    if let Some(settings) = stored
+        && let Some(path) = settings.last_vault
+        && Path::new(&path).is_dir()
+    {
+        return Ok(Some(path));
+    }
+
+    Ok(None)
+}
+
+#[tauri::command]
+pub fn open_vault(
+    app: AppHandle,
+    state: State<'_, SharedWorkspace>,
+    path: String,
+) -> Result<VaultSummaryDto, RuntimeError> {
+    let _ = app.emit("vault_scan_started", serde_json::json!({ "path": path }));
+    let summary = {
+        let mut workspace = state.lock()?;
+        workspace.open(Path::new(&path))?
+    };
+    let _ = app.emit("vault_scan_finished", &summary);
+    let _ = app.emit("index_finished", &summary);
+    Ok(summary)
+}
+
+#[tauri::command]
+pub fn close_vault(state: State<'_, SharedWorkspace>) -> Result<(), RuntimeError> {
+    state.lock()?.close();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn read_note(
+    state: State<'_, SharedWorkspace>,
+    path: String,
+) -> Result<NoteDocumentDto, RuntimeError> {
+    state.lock()?.read_note(Path::new(&path))
+}
+
+#[tauri::command]
+pub fn save_note(
+    state: State<'_, SharedWorkspace>,
+    path: String,
+    content: String,
+    expected_modified_millis: Option<u64>,
+    force: bool,
+) -> Result<SavedNoteDto, RuntimeError> {
+    state
+        .lock()?
+        .save_note(Path::new(&path), &content, expected_modified_millis, force)
+}
+
+#[tauri::command]
+pub fn create_note(
+    app: AppHandle,
+    state: State<'_, SharedWorkspace>,
+    name: String,
+    folder: Option<String>,
+) -> Result<SavedNoteDto, RuntimeError> {
+    let saved = state
+        .lock()?
+        .create_note_in(folder.as_deref().map(Path::new), &name)?;
+    let summary = state.lock()?.summary()?;
+    let _ = app.emit("vault_scan_finished", &summary);
+    let _ = app.emit("index_finished", &summary);
+    Ok(saved)
+}
+
+/// Read an image or attachment inside the vault as raw bytes.
+///
+/// Returning `tauri::ipc::Response` hands an `ArrayBuffer` to JavaScript, so the
+/// preview can turn vault-relative images into object URLs without exposing the
+/// filesystem through the asset protocol.
+#[tauri::command]
+pub fn read_media(
+    state: State<'_, SharedWorkspace>,
+    path: String,
+) -> Result<tauri::ipc::Response, RuntimeError> {
+    const MAX_ATTACHMENT_BYTES: u64 = 32 * 1024 * 1024;
+    let target = { state.lock()?.resolve_vault_path(Path::new(&path))? };
+    let display = nodlith_core::paths::display(&target);
+    let metadata = std::fs::metadata(&target).map_err(|error| RuntimeError::Io {
+        path: display.clone(),
+        detail: error.to_string(),
+    })?;
+    if !metadata.is_file() {
+        return Err(RuntimeError::NotAFile { path: display });
+    }
+    if metadata.len() > MAX_ATTACHMENT_BYTES {
+        return Err(RuntimeError::Internal {
+            detail: format!(
+                "attachment is larger than {} MB",
+                MAX_ATTACHMENT_BYTES / (1024 * 1024)
+            ),
+        });
+    }
+    let bytes = std::fs::read(&target).map_err(|error| RuntimeError::Io {
+        path: nodlith_core::paths::display(&target),
+        detail: error.to_string(),
+    })?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+pub fn open_location(state: State<'_, SharedWorkspace>, path: String) -> Result<(), RuntimeError> {
+    let target = { state.lock()?.resolve_vault_path(Path::new(&path))? };
+    reveal_in_file_manager(&target)
+}
+
+#[cfg(target_os = "linux")]
+fn reveal_in_file_manager(path: &Path) -> Result<(), RuntimeError> {
+    let target = if path.is_dir() {
+        path.to_path_buf()
+    } else {
+        path.parent().unwrap_or(path).to_path_buf()
+    };
+    let mut command = std::process::Command::new("xdg-open");
+    command.arg(&target);
+    if command.spawn().is_err() {
+        std::process::Command::new("gio")
+            .arg("open")
+            .arg(&target)
+            .spawn()
+            .map_err(|error| RuntimeError::Internal {
+                detail: format!("cannot open the file manager: {error}"),
+            })?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn reveal_in_file_manager(path: &Path) -> Result<(), RuntimeError> {
+    let mut command = std::process::Command::new("explorer");
+    if path.is_dir() {
+        command.arg(path);
+    } else {
+        command.arg(format!("/select,{}", path.display()));
+    }
+    command.spawn().map_err(|error| RuntimeError::Internal {
+        detail: format!("cannot open the file manager: {error}"),
+    })?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn reveal_in_file_manager(path: &Path) -> Result<(), RuntimeError> {
+    let mut command = std::process::Command::new("open");
+    if path.is_dir() {
+        command.arg(path);
+    } else {
+        command.arg("-R").arg(path);
+    }
+    command.spawn().map_err(|error| RuntimeError::Internal {
+        detail: format!("cannot open the file manager: {error}"),
+    })?;
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+fn reveal_in_file_manager(_path: &Path) -> Result<(), RuntimeError> {
+    Err(RuntimeError::Internal {
+        detail: "opening locations is not supported on this platform".to_string(),
+    })
+}
+
+#[tauri::command]
+pub fn create_folder(
+    state: State<'_, SharedWorkspace>,
+    parent: String,
+    name: String,
+) -> Result<String, RuntimeError> {
+    state.lock()?.create_folder(Path::new(&parent), &name)
+}
+
+#[tauri::command]
+pub fn move_entry(
+    state: State<'_, SharedWorkspace>,
+    path: String,
+    destination: String,
+) -> Result<String, RuntimeError> {
+    state
+        .lock()?
+        .move_entry(Path::new(&path), Path::new(&destination))
+}
+
+#[tauri::command]
+pub fn rename_entry(
+    state: State<'_, SharedWorkspace>,
+    path: String,
+    name: String,
+) -> Result<String, RuntimeError> {
+    state.lock()?.rename_entry(Path::new(&path), &name)
+}
+
+fn trash_root(app: &AppHandle) -> Result<PathBuf, RuntimeError> {
+    let directory = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })?;
+    Ok(directory.join("trash"))
+}
+
+#[tauri::command]
+pub fn trash_note(
+    app: AppHandle,
+    state: State<'_, SharedWorkspace>,
+    path: String,
+) -> Result<TrashEntryDto, RuntimeError> {
+    let trash = trash_root(&app)?;
+    state.lock()?.trash_note(Path::new(&path), &trash)
+}
+
+#[tauri::command]
+pub fn trash_folder(
+    app: AppHandle,
+    state: State<'_, SharedWorkspace>,
+    path: String,
+) -> Result<TrashEntryDto, RuntimeError> {
+    let trash = trash_root(&app)?;
+    state.lock()?.trash_folder(Path::new(&path), &trash)
+}
+
+#[tauri::command]
+pub fn list_trash(
+    app: AppHandle,
+    state: State<'_, SharedWorkspace>,
+) -> Result<Vec<TrashEntryDto>, RuntimeError> {
+    let trash = trash_root(&app)?;
+    state.lock()?.list_trash(&trash)
+}
+
+#[tauri::command]
+pub fn restore_trash(
+    app: AppHandle,
+    state: State<'_, SharedWorkspace>,
+    id: String,
+) -> Result<String, RuntimeError> {
+    let trash = trash_root(&app)?;
+    state.lock()?.restore_trash(&trash, &id)
+}
+
+#[tauri::command]
+pub fn purge_trash(
+    app: AppHandle,
+    state: State<'_, SharedWorkspace>,
+    id: String,
+) -> Result<(), RuntimeError> {
+    let trash = trash_root(&app)?;
+    state.lock()?.purge_trash(&trash, &id)
+}
+
+#[tauri::command]
+pub fn empty_trash(
+    app: AppHandle,
+    state: State<'_, SharedWorkspace>,
+) -> Result<usize, RuntimeError> {
+    let trash = trash_root(&app)?;
+    state.lock()?.empty_trash(&trash)
+}
+
+#[tauri::command]
+pub fn search(
+    state: State<'_, SharedWorkspace>,
+    query: String,
+) -> Result<Vec<SearchHitDto>, RuntimeError> {
+    state.lock()?.search(&query)
+}
+
+#[tauri::command]
+pub fn tags(state: State<'_, SharedWorkspace>) -> Result<Vec<TagGroupDto>, RuntimeError> {
+    state.lock()?.tags()
+}
+
+#[tauri::command]
+pub fn graph(state: State<'_, SharedWorkspace>) -> Result<GraphDto, RuntimeError> {
+    state.lock()?.graph()
+}
+
+#[tauri::command]
+pub fn backlinks(
+    state: State<'_, SharedWorkspace>,
+    path: String,
+) -> Result<Vec<NoteSummaryDto>, RuntimeError> {
+    state.lock()?.backlinks(Path::new(&path))
+}
+
+#[tauri::command]
+pub fn unresolved_links(
+    state: State<'_, SharedWorkspace>,
+    path: String,
+) -> Result<Vec<UnresolvedLinkDto>, RuntimeError> {
+    state.lock()?.unresolved_links(Path::new(&path))
+}
+
+/// Whether this build has a real updater endpoint and public key configured.
+///
+/// The repository ships placeholders so a fresh checkout still builds. The UI
+/// hides the update controls until both values are replaced.
+#[tauri::command]
+pub fn updater_ready(app: AppHandle) -> bool {
+    let Some(updater) = app.config().plugins.0.get("updater") else {
+        return false;
+    };
+    let pubkey = updater
+        .get("pubkey")
+        .and_then(|value| value.as_str())
+        .unwrap_or_default();
+    let endpoint = updater
+        .get("endpoints")
+        .and_then(|value| value.as_array())
+        .and_then(|value| value.first())
+        .and_then(|value| value.as_str())
+        .unwrap_or_default();
+
+    let key_ready = !pubkey.is_empty() && !pubkey.contains("PLACEHOLDER");
+    let url_ready = !endpoint.is_empty() && !endpoint.contains("/OWNER/");
+    key_ready && url_ready
+}
+
+#[tauri::command]
+pub fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+fn settings_store(app: &AppHandle) -> Result<SettingsStore, RuntimeError> {
+    let directory = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })?;
+    let store = SettingsStore::in_directory(&directory);
+
+    // Early builds used `com.nodlith.app`, which ends with the reserved macOS
+    // bundle extension. Move those settings once to the new identifier folder.
+    if let Some(parent) = directory.parent() {
+        let legacy = SettingsStore::in_directory(parent.join("com.nodlith.app"));
+        let _ = store.migrate_from(&legacy);
+    }
+
+    Ok(store)
+}
+
+#[tauri::command]
+pub fn read_settings(app: AppHandle) -> Result<Option<Settings>, RuntimeError> {
+    settings_store(&app)?
+        .load()
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })
+}
+
+#[tauri::command]
+pub fn write_settings(app: AppHandle, settings: Settings) -> Result<(), RuntimeError> {
+    settings_store(&app)?
+        .save(&settings)
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })
+}
+
+/// Restore every persisted setting to its default value.
+///
+/// The vault, notes, and trash are untouched; only `settings.ron` is rewritten.
+#[tauri::command]
+pub fn reset_settings(app: AppHandle) -> Result<Settings, RuntimeError> {
+    let defaults = Settings::default();
+    settings_store(&app)?
+        .save(&defaults)
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })?;
+    Ok(defaults)
+}

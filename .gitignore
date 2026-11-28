@@ -1,0 +1,25 @@
+# Rust build artifacts
+/target/
+/dist/
+
+# Local environment and logs
+.env
+.env.*
+!.env.example
+*.log
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Tauri/Vue
+/src-ui/node_modules/
+/src-ui/dist/
+/node_modules/
+/src-tauri/target/
+/src-tauri/gen/
+
+# Python bytecode
+__pycache__/
+*.pyc
+

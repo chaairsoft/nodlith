@@ -1,0 +1,335 @@
+/* Note pane and Markdown preview. */
+
+.note {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 24px 0;
+}
+
+.note-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.note-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.note-heading h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badge {
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+}
+
+.badge.warning {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.note-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.note-path {
+  margin-block: 6px 2px;
+  color: var(--text-muted);
+  font-size: 11px;
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: start;
+}
+
+.note-stats {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.note-body {
+  flex: 1;
+  min-height: 0;
+  margin-block-start: 10px;
+  border-block-start: 1px solid var(--border);
+}
+
+.markdown {
+  height: 100%;
+  overflow: auto;
+  padding-block: 22px;
+  padding-inline: 10px;
+  line-height: 1.85;
+  font-size: 15px;
+  color: var(--text-secondary);
+  text-align: start;
+}
+
+.markdown > *:first-child {
+  margin-block-start: 0;
+}
+
+.markdown > *:last-child {
+  margin-block-end: 0;
+}
+
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4,
+.markdown h5,
+.markdown h6 {
+  line-height: 1.35;
+  color: var(--text);
+  unicode-bidi: plaintext;
+}
+
+.markdown h1 {
+  margin-block: 1.6em 0.6em;
+  font-size: 2em;
+  font-weight: 700;
+}
+
+.markdown h2 {
+  margin-block: 1.45em 0.55em;
+  font-size: 1.5em;
+  font-weight: 700;
+}
+
+.markdown h3 {
+  margin-block: 1.3em 0.5em;
+  font-size: 1.28em;
+  font-weight: 650;
+}
+
+.markdown h4 {
+  margin-block: 1.15em 0.45em;
+  font-size: 1.12em;
+  font-weight: 650;
+}
+
+.markdown h5 {
+  margin-block: 1.05em 0.4em;
+  font-size: 1em;
+  font-weight: 600;
+}
+
+.markdown h6 {
+  margin-block: 0.95em 0.35em;
+  font-size: 0.88em;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.markdown p {
+  margin-block: 0.85em;
+  unicode-bidi: plaintext;
+}
+
+.markdown strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.markdown em {
+  font-style: italic;
+}
+
+.markdown del {
+  opacity: 0.72;
+}
+
+.markdown a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.markdown a:hover {
+  color: var(--accent-hover);
+}
+
+.markdown a.wikilink {
+  border-block-end: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+  text-decoration: none;
+}
+
+.markdown a.wikilink:hover {
+  border-block-end-style: solid;
+}
+
+.markdown ul,
+.markdown ol {
+  margin-block: 0.8em;
+  padding-inline: 1.8em;
+}
+
+.markdown li {
+  margin-block: 0.3em;
+  unicode-bidi: plaintext;
+}
+
+.markdown li > ul,
+.markdown li > ol {
+  margin-block: 0.25em;
+}
+
+.markdown li::marker {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.markdown .task-list {
+  list-style: none;
+  padding-inline-start: 0.3em;
+}
+
+.markdown .task-item {
+  list-style: none;
+}
+
+.markdown .task-item input[type="checkbox"] {
+  margin-inline-end: 0.55em;
+  accent-color: var(--accent);
+  vertical-align: -0.05em;
+}
+
+.markdown .table-scroll {
+  margin-block: 1.1em;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.markdown .table-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--surface);
+  font-size: 0.93em;
+  line-height: 1.6;
+}
+
+.markdown .table-scroll th,
+.markdown .table-scroll td {
+  padding: 0.55em 0.8em;
+  border-block-end: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+  unicode-bidi: plaintext;
+}
+
+/* Cells may resolve their own direction, so draw column separators from the
+   shell direction (which the table inherits) instead of each cell's side. */
+html[dir="ltr"] .markdown .table-scroll tr > * + * {
+  border-left: 1px solid var(--border);
+}
+
+html[dir="rtl"] .markdown .table-scroll tr > * + * {
+  border-right: 1px solid var(--border);
+}
+
+.markdown .table-scroll th {
+  background: var(--surface-raised);
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.markdown .table-scroll tr:last-child td {
+  border-block-end: 0;
+}
+
+.markdown code {
+  direction: ltr;
+  unicode-bidi: isolate;
+  padding: 0.12em 0.36em;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-family: "JetBrains Mono", ui-monospace, "SFMono-Regular", monospace;
+  font-size: 0.88em;
+}
+
+.markdown pre {
+  direction: ltr;
+  text-align: start;
+  overflow-x: auto;
+  margin-block: 1em;
+  padding: 0.9em 1em;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  line-height: 1.6;
+}
+
+.markdown pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 0.9em;
+}
+
+.markdown blockquote {
+  margin-block: 1em;
+  margin-inline: 0;
+  padding: 0.65em 1em;
+  border-inline-start: 3px solid var(--accent);
+  border-start-start-radius: 8px;
+  border-end-start-radius: 8px;
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+}
+
+.markdown blockquote p {
+  margin-block: 0.35em;
+}
+
+.markdown img {
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.markdown img.media-missing {
+  min-width: 120px;
+  min-height: 72px;
+  border-style: dashed;
+  background: var(--surface);
+  opacity: 0.55;
+}
+
+.markdown hr {
+  margin-block: 1.6em;
+  border: 0;
+  border-block-start: 1px solid var(--border);
+}
+
+.markdown dt {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.markdown dd {
+  margin-inline-start: 1.4em;
+}
+

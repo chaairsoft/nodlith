@@ -1,0 +1,27 @@
+# Nodlith workspace.
+#
+# The shipping application is the Tauri 2 + Vue shell in `src-tauri/` and
+# `src-ui/`; the crates here are its UI-agnostic domain and storage layers.
+[workspace]
+resolver = "2"
+members = [
+  "crates/nodlith-core",
+  "crates/nodlith-storage",
+  "crates/nodlith-runtime",
+  "crates/nodlith-settings",
+]
+exclude = ["src-tauri"]
+
+# Keep debug builds small: line tables for local code, no debug info for
+# dependencies, and no incremental cache for the test binaries.
+[profile.dev]
+debug = 1
+incremental = false
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

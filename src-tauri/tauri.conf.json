@@ -1,0 +1,67 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Nodlith",
+  "version": "0.1.0",
+  "identifier": "io.nodlith.desktop",
+  "build": {
+    "frontendDist": "../src-ui/dist",
+    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "npm --prefix src-ui run dev",
+    "beforeBuildCommand": "npm --prefix src-ui run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Nodlith",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 960,
+        "minHeight": 640,
+        "resizable": true,
+        "decorations": false,
+        "transparent": false,
+        "backgroundColor": "#0d1117",
+        "center": true,
+        "focus": true,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "deb",
+      "appimage"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "Productivity",
+    "shortDescription": "Local-first Markdown knowledge workspace",
+    "longDescription": "A local-first Markdown workspace with links, tags, search, and a knowledge graph.",
+    "publisher": "Nodlith",
+    "license": "MIT",
+    "linux": {
+      "deb": {
+        "section": "utils",
+        "priority": "optional"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBGRTgxNkU4Rjc1RjZFMTcKUldRWGJsLzM2QmJvRDRrbTJyRFJXMTVSUlZENDFld0o1RGNSUUcvSGNQVlFLemwyMG9iNmNlR00K",
+      "endpoints": [
+        "https://github.com/chaairsoft/nodlith/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

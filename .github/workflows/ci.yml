@@ -1,0 +1,171 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  metadata:
+    name: Release metadata
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versions, placeholders, changelog
+        run: |
+          python3 - <<'PY'
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          def json_version(path: str, *keys: str) -> str | None:
+              data = json.loads(Path(path).read_text(encoding="utf-8"))
+              for key in keys:
+                  if not isinstance(data, dict) or key not in data:
+                      return None
+                  data = data[key]
+              return data
+
+          def cargo_version(path: str) -> str | None:
+              match = re.search(
+                  r'^version = "([^"]+)"',
+                  Path(path).read_text(encoding="utf-8"),
+                  re.M,
+              )
+              return match.group(1) if match else None
+
+          versions = {
+              "src-tauri/tauri.conf.json": json_version("src-tauri/tauri.conf.json", "version"),
+              "package.json": json_version("package.json", "version"),
+              "src-ui/package.json": json_version("src-ui/package.json", "version"),
+              "src-ui/package-lock.json": json_version("src-ui/package-lock.json", "version"),
+              "src-ui/package-lock.json (root package)": json_version(
+                  "src-ui/package-lock.json", "packages", "", "version"
+              ),
+              "src-tauri/Cargo.toml": cargo_version("src-tauri/Cargo.toml"),
+          }
+          for crate in sorted(Path("crates").glob("*/Cargo.toml")):
+              versions[str(crate)] = cargo_version(str(crate))
+
+          errors = [f"missing version in {name}" for name, value in versions.items() if not value]
+
+          version = None
+          distinct = {value for value in versions.values() if value}
+          if len(distinct) > 1:
+              for name, value in sorted(versions.items()):
+                  print(f"{name}: {value}")
+              errors.append("runtime versions are not synchronized")
+          elif distinct:
+              version = next(iter(distinct))
+              print(f"version: {version}")
+
+          if "PLACEHOLDER" in Path("src-tauri/tauri.conf.json").read_text(encoding="utf-8"):
+              errors.append("src-tauri/tauri.conf.json still contains PLACEHOLDER values")
+
+          if version:
+              changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
+              if f"## [{version}]" not in changelog:
+                  errors.append(f"CHANGELOG.md has no section for {version}")
+              else:
+                  print(f"changelog: section for {version} found")
+
+          for error in errors:
+              print(f"error: {error}")
+          sys.exit(1 if errors else 0)
+          PY
+
+  rust:
+    name: Rust crates
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "-> target"
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace
+
+  shell:
+    name: Desktop shell
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - name: Cache Rust artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Shell format
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+
+      - name: Shell clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Shell tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+  ui:
+    name: Web UI
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src-ui/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci --prefix src-ui
+
+      - name: UI type-check and build
+        run: npm run ui:build
+
+      - name: UI unit tests
+        run: npm run ui:test

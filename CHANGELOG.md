@@ -1,0 +1,93 @@
+# Changelog
+
+Notable changes to Nodlith. The release workflow copies the section matching the
+pushed tag into the GitHub release and into `latest.json`, which is what the
+in-app update dialog displays.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-11-28
+
+First release. A local-first Markdown workspace where the notes on disk are the
+only source of truth: no database, no accounts, no telemetry, and no background
+network access.
+
+### Vaults and files
+
+- Open any folder as a vault; the last vault is restored on launch.
+- Plain `.md` and `.markdown` files with folders and attachments beside notes.
+- Create, rename, move, and delete notes and folders, including drag and drop
+  onto a folder or the vault root.
+- Relative Markdown links are rewritten from a note's new location after a move
+  or rename; `[[wiki links]]` stay title-based. Conflicts are checked first.
+- Atomic saves, modification-time conflict detection, and an explicit overwrite
+  choice.
+- Recoverable per-entry trash: restore, delete forever, or empty it.
+- Reveal in the file manager and copy path from the explorer.
+
+### Writing
+
+- CodeMirror 6 editor with per-line direction, so Arabic and Latin lines in the
+  same note are laid out correctly.
+- Tabs with dirty indicators, drag-to-reorder, close-all, and an independent
+  edit/preview mode per tab.
+- `Ctrl/Cmd+S` to save; closing warns about unsaved edits.
+- Formatting shortcuts inside the editor: `Ctrl/Cmd+B` bold, `Ctrl/Cmd+I`
+  italic, `Ctrl/Cmd+K` link.
+
+### Preview
+
+- Tables, lists, task lists, quotes, and frontmatter stripping.
+- Automatic direction for paragraphs, headings, lists, quotes, and table cells.
+- Clickable `[[Title]]`, `[[Title|alias]]`, and `[[Title#Heading]]` links, plus
+  relative Markdown links, heading anchors, and external URLs in the system
+  browser.
+- Unresolved-link warnings and duplicate-title handling.
+- Vault-relative images through a scoped reader with a 32 MB cap.
+
+### Finding things
+
+- Explorer with context actions: new note or folder here, rename, delete, reveal
+  in the file manager, copy path.
+- New-entry dialogs with a folder tree, filtering, and the active note's folder
+  pre-selected.
+- One search surface: `Ctrl/Cmd+K` filters titles and paths instantly, and
+  `Ctrl/Cmd+Shift+F` or `Tab` searches inside note bodies with snippets.
+- Frontmatter tag groups.
+- Backlinks and unresolved links for the active note.
+- Folder map with expandable clusters, and an all-links force graph with pan,
+  zoom, selection, and re-layout.
+
+### Interface
+
+- Custom titlebar and window controls, resizable sidebar and inspector, and a
+  status bar with save state, counts, theme, and version.
+- Dark, light, and system themes; the system option follows the operating system
+  live.
+- English and Arabic interface with a fully mirrored RTL layout.
+- Collapse all and reveal-active commands in the explorer header.
+- Quick-open palette, toast notifications, settings, and an About dialog.
+
+### Updates
+
+- Signed installers: AppImage and `.deb` on Linux, NSIS on Windows.
+- Opt-in update checks against the latest published release, with the changelog
+  entry shown inside the update dialog.
+- An AppImage replaces itself in place; a `.deb` asks for the administrator
+  password and installs the matching package.
+- Update failures are reported as states a user can act on — unreachable,
+  invalid, or not yet published — instead of the raw updater message.
+
+### Safety
+
+- Every path command is scoped to the open vault, and symlinks are rejected on
+  mutation.
+- Preview HTML cannot execute script, and unknown URL schemes are blocked before
+  the opener.
+- Settings live in the platform config directory and are never executable.
+
+### Platforms
+
+- Linux: AppImage and `.deb` (x86_64).
+- Windows: NSIS installer (x86_64), also cross-built from Linux.
+- macOS is not supported yet.

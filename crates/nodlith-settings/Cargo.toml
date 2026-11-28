@@ -1,0 +1,12 @@
+[package]
+name = "nodlith-settings"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Nodlith persisted desktop settings"
+license = "MIT"
+publish = false
+
+[dependencies]
+ron = "0.12"
+serde = { version = "1", features = ["derive"] }
