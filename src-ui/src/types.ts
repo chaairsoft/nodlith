@@ -9,6 +9,9 @@ export type UpdateStatus =
   | "checking"
   | "current"
   | "available"
+  | "downloading"
+  | "ready"
+  | "installing"
   | "unpublished"
   | "error"
   | "disabled";
@@ -20,7 +23,7 @@ export type UpdateCheck =
   | { status: "available"; version: string; notes: string };
 
 /** Why an update check or install failed, grouped by what the user can do. */
-export type UpdateFailureReason = "unreachable" | "invalid" | "failed";
+export type UpdateFailureReason = "unreachable" | "invalid" | "failed" | "cancelled";
 
 /** Rejection value of the Rust update commands. */
 export type UpdateFailure = { reason: UpdateFailureReason; detail: string };

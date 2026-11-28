@@ -78,7 +78,8 @@
 - Fully mirrored RTL layout and per-line bidi in the editor.
 - Settings for language, theme, fonts, and panels; reset settings and clear
   cached data from one place.
-- Opt-in update checks against the latest published release.
+- Opt-in update checks against the latest published release. Downloads can be
+  cancelled or continued in the background; progress shows in the status bar.
 
 ### Safety and privacy
 

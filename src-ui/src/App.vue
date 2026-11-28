@@ -336,7 +336,7 @@ const noteFontFamily = computed(
 );
 
 const settingsLoaded = ref(false);
-const appVersion = ref("0.1.1");
+const appVersion = ref("0.1.2");
 const updaterSupported = ref(false);
 const updateMode = ref<UpdateMode>("off");
 const updatePrompted = ref(false);
@@ -347,6 +347,7 @@ const updateIssue = ref<UpdateFailureReason | null>(null);
 const updateDetail = ref("");
 const pendingUpdateInfo = ref<{ version: string; notes: string } | null>(null);
 const updateDownloading = ref(false);
+const updateBackground = ref(false);
 const updateProgress = ref(0);
 let autoCheckTimer: number | undefined;
 let settingsTimer: number | undefined;
@@ -532,7 +533,14 @@ function declineUpdateChecks() {
   modal.value = null;
 }
 
-async function checkForUpdates(manual = false) {
+async function checkForUpdates(manual = false, showDialog = true) {
+  if (
+    updateStatus.value === "downloading" ||
+    updateStatus.value === "ready" ||
+    updateStatus.value === "installing"
+  ) {
+    return;
+  }
   if (!updaterSupported.value) {
     if (manual) setNotice(t("updatesUnavailable"), "warning");
     return;
@@ -559,7 +567,7 @@ async function checkForUpdates(manual = false) {
     }
     pendingUpdateInfo.value = { version: result.version, notes: result.notes };
     updateStatus.value = "available";
-    modal.value = "update-available";
+    if (showDialog) modal.value = "update-available";
   } catch (error) {
     const failed = updateFailure(error);
     updateIssue.value = failed.reason;
@@ -571,12 +579,39 @@ async function checkForUpdates(manual = false) {
   }
 }
 
-async function installUpdate() {
-  if (!pendingUpdateInfo.value || updateDownloading.value) return;
+const updateBadge = computed(() => {
+  if (updateStatus.value === "downloading") {
+    return tFormat("updateBadgeDownloading", { percent: updateProgress.value });
+  }
+  if (updateStatus.value === "ready") return t("updateReadyBadge");
+  return "";
+});
+
+function openUpdateDialog() {
+  if (
+    updateStatus.value === "available" ||
+    updateStatus.value === "downloading" ||
+    updateStatus.value === "ready"
+  ) {
+    modal.value = "update-available";
+  }
+}
+
+function continueUpdateInBackground() {
+  updateBackground.value = true;
+  modal.value = null;
+}
+
+/** Download the update and keep the verified package for installation. */
+async function startUpdateDownload() {
+  if (!pendingUpdateInfo.value || updateStatus.value === "downloading") return;
   if (dirtyPaths.value.length > 0 && !(await saveAllBuffers())) return;
 
+  updateBackground.value = false;
+  updateStatus.value = "downloading";
   updateDownloading.value = true;
   updateProgress.value = 0;
+
   let downloaded = 0;
   let total = 0;
   const channel = new Channel<UpdateProgress>();
@@ -594,8 +629,46 @@ async function installUpdate() {
       updateProgress.value = 100;
     }
   };
+
   try {
-    await api.installUpdate(channel);
+    await api.downloadUpdate(channel);
+    updateStatus.value = "ready";
+    if (updateBackground.value) {
+      setNotice(t("updateReadyNotice"), "success");
+    } else {
+      modal.value = "update-available";
+    }
+  } catch (error) {
+    const failed = updateFailure(error);
+    if (failed.reason === "cancelled") {
+      updateStatus.value = "idle";
+      pendingUpdateInfo.value = null;
+      updateBackground.value = false;
+      setNotice(t("updateCancelled"), "warning");
+      void checkForUpdates(false, false);
+      return;
+    }
+    updateIssue.value = failed.reason;
+    updateDetail.value = failed.detail;
+    updateStatus.value = "error";
+    setNotice(t("updatesDownloadFailed"), "error");
+  } finally {
+    updateDownloading.value = false;
+  }
+}
+
+async function cancelDownload() {
+  try {
+    await api.cancelUpdate();
+  } catch {
+    // The download command reports the cancellation; nothing else to do.
+  }
+}
+
+async function installDownloadedUpdate() {
+  updateStatus.value = "installing";
+  try {
+    await api.installDownloaded();
     await relaunch();
   } catch (error) {
     const failed = updateFailure(error);
@@ -603,8 +676,6 @@ async function installUpdate() {
     updateDetail.value = failed.detail;
     updateStatus.value = "error";
     setNotice(t("updatesDownloadFailed"), "error");
-  } finally {
-    updateDownloading.value = false;
   }
 }
 
@@ -2678,6 +2749,8 @@ watch([search, paletteMode], () => {
       :notes-label="tFormat('notesCount', { count: notes.length })"
       :theme-label="effectiveTheme === 'dark' ? t('dark') : t('light')"
       :version="appVersion"
+      :update-label="updateBadge"
+      @open-updates="openUpdateDialog"
     />
 
     <div
@@ -2931,21 +3004,49 @@ watch([search, paletteMode], () => {
         </template>
 
         <template v-else-if="modal === 'update-available'">
-          <h2>{{ tFormat("updateAvailable", { version: pendingUpdateInfo?.version ?? "" }) }}</h2>
-          <p class="muted update-notes">{{ pendingUpdateInfo?.notes || t("noReleaseNotes") }}</p>
-          <p class="muted">{{ t("updateRestartHint") }}</p>
-          <div v-if="updateDownloading" class="update-progress">
+          <h2>
+            {{
+              updateStatus === "ready"
+                ? t("updateReadyTitle")
+                : tFormat("updateAvailable", { version: pendingUpdateInfo?.version ?? "" })
+            }}
+          </h2>
+          <p v-if="updateStatus === 'ready'" class="muted">{{ t("updateReadyHint") }}</p>
+          <template v-else>
+            <p class="muted update-notes">
+              {{ pendingUpdateInfo?.notes || t("noReleaseNotes") }}
+            </p>
+            <p class="muted">{{ t("updateRestartHint") }}</p>
+          </template>
+          <div v-if="updateStatus === 'downloading'" class="update-progress">
             <span :style="{ width: `${updateProgress}%` }"></span>
           </div>
-          <p v-if="updateDownloading" class="muted">
+          <p v-if="updateStatus === 'downloading'" class="muted">
             {{ tFormat("downloadingUpdate", { percent: updateProgress }) }}
           </p>
           <div class="modal-actions">
-            <button class="ghost-button" :disabled="updateDownloading" @click="modal = null">
-              {{ t("notNow") }}
-            </button>
-            <button class="primary-button" :disabled="updateDownloading" @click="installUpdate">
-              {{ t("installUpdate") }}
+            <template v-if="updateStatus === 'available'">
+              <button class="ghost-button" @click="modal = null">{{ t("notNow") }}</button>
+              <button class="primary-button" @click="startUpdateDownload">
+                {{ t("installUpdate") }}
+              </button>
+            </template>
+            <template v-else-if="updateStatus === 'downloading'">
+              <button class="ghost-button" @click="continueUpdateInBackground">
+                {{ t("continueInBackground") }}
+              </button>
+              <button class="ghost-button danger" @click="cancelDownload">
+                {{ t("cancelDownload") }}
+              </button>
+            </template>
+            <template v-else-if="updateStatus === 'ready'">
+              <button class="ghost-button" @click="modal = null">{{ t("notNow") }}</button>
+              <button class="primary-button" @click="installDownloadedUpdate">
+                {{ t("installAndRestart") }}
+              </button>
+            </template>
+            <button v-else-if="updateStatus === 'installing'" class="primary-button" disabled>
+              {{ t("installAndRestart") }}
             </button>
           </div>
         </template>
