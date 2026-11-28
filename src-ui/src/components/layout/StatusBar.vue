@@ -5,7 +5,10 @@ defineProps<{
   notesLabel: string;
   themeLabel: string;
   version: string;
+  updateLabel?: string;
 }>();
+
+defineEmits<{ "open-updates": [] }>();
 </script>
 
 <template>
@@ -14,6 +17,14 @@ defineProps<{
     <span class="status-separator"></span>
     <span>{{ statusLabel }}</span>
     <span class="status-spacer"></span>
+    <button
+      v-if="updateLabel"
+      class="status-update"
+      :title="updateLabel"
+      @click="$emit('open-updates')"
+    >
+      {{ updateLabel }}
+    </button>
     <span>{{ notesLabel }}</span>
     <span>{{ themeLabel }}</span>
     <span>{{ version }}</span>

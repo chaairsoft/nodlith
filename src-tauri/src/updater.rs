@@ -10,11 +10,14 @@
 //! releases are prereleases, because GitHub excludes them from `releases/latest`.
 //! That is reported as `unpublished`, not as a failure.
 
+use std::fs;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde::Serialize;
+use tauri::async_runtime::{JoinHandle, channel};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_updater::{Error as UpdaterError, Update, UpdaterExt};
 
 /// Why a check or install failed, mirrored in `src-ui/src/types.ts`.
@@ -27,6 +30,8 @@ pub enum FailureReason {
     Invalid,
     /// Anything else: configuration, filesystem, or platform support.
     Failed,
+    /// The download was cancelled by the user.
+    Cancelled,
 }
 
 /// A failure that the interface turns into a sentence the user can act on.
@@ -68,10 +73,26 @@ pub enum UpdateProgress {
     Finished,
 }
 
-/// The update found by [`check_update`], kept until [`install_update`] runs.
+/// The update found by [`check_update`], kept until a download starts.
 #[derive(Default)]
 pub struct UpdaterState {
     pending: Mutex<Option<Update>>,
+    /// The running download, so it can be cancelled.
+    download: Mutex<Option<JoinHandle<()>>>,
+    /// A verified package waiting to be installed.
+    ready: Mutex<Option<ReadyUpdate>>,
+}
+
+struct ReadyUpdate {
+    update: Update,
+    path: PathBuf,
+}
+
+/// What the interface needs to know after a download finishes.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateReady {
+    pub version: String,
 }
 
 fn reason_of(error: &UpdaterError) -> FailureReason {
@@ -136,14 +157,25 @@ pub async fn check_update(
     Ok(result)
 }
 
-/// Download and install the update found by [`check_update`].
+fn download_path(app: &AppHandle, version: &str) -> Result<PathBuf, UpdateFailure> {
+    let directory = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| failure(FailureReason::Failed, error.to_string()))?
+        .join("updates");
+    Ok(directory.join(format!("Nodlith-{version}.pkg")))
+}
+
+/// Download the update found by [`check_update`] and keep it for installation.
 ///
-/// The caller must relaunch the application afterwards.
+/// The bytes are written to the cache directory after the plugin verifies the
+/// signature, so installation later needs no network access and no re-check.
 #[tauri::command]
-pub async fn install_update(
+pub async fn download_update(
+    app: AppHandle,
     state: State<'_, UpdaterState>,
     on_event: Channel<UpdateProgress>,
-) -> Result<(), UpdateFailure> {
+) -> Result<UpdateReady, UpdateFailure> {
     let update = {
         let Ok(mut pending) = state.pending.lock() else {
             return Err(failure(FailureReason::Failed, UNKNOWN_STATE));
@@ -153,29 +185,129 @@ pub async fn install_update(
     .ok_or_else(|| {
         failure(
             FailureReason::Failed,
-            "no update is waiting to be installed",
+            "no update is waiting to be downloaded",
         )
     })?;
+
+    let version = update.version.clone();
+    let path = download_path(&app, &version)?;
+    let (sender, mut receiver) = channel(1);
 
     let progress = on_event.clone();
     let finished = on_event.clone();
     let mut started = false;
+    let task_path = path.clone();
 
-    update
-        .download_and_install(
-            move |chunk_length, content_length| {
-                if !started {
-                    started = true;
-                    let _ = progress.send(UpdateProgress::Started { content_length });
+    let handle = tauri::async_runtime::spawn(async move {
+        let outcome = update
+            .download(
+                move |chunk_length, content_length| {
+                    if !started {
+                        started = true;
+                        let _ = progress.send(UpdateProgress::Started { content_length });
+                    }
+                    let _ = progress.send(UpdateProgress::Progress { chunk_length });
+                },
+                move || {
+                    let _ = finished.send(UpdateProgress::Finished);
+                },
+            )
+            .await
+            .map_err(|error| failure(reason_of(&error), error.to_string()))
+            .and_then(|bytes| {
+                if let Some(parent) = task_path.parent() {
+                    fs::create_dir_all(parent)
+                        .map_err(|error| failure(FailureReason::Failed, error.to_string()))?;
                 }
-                let _ = progress.send(UpdateProgress::Progress { chunk_length });
-            },
-            move || {
-                let _ = finished.send(UpdateProgress::Finished);
-            },
+                fs::write(&task_path, &bytes)
+                    .map_err(|error| failure(FailureReason::Failed, error.to_string()))?;
+                Ok((update, task_path))
+            });
+
+        // Dropping the sender on cancellation makes the receiver return None.
+        let _ = sender.send(outcome).await;
+    });
+
+    if let Ok(mut job) = state.download.lock() {
+        *job = Some(handle);
+    }
+
+    let outcome = receiver.recv().await;
+
+    if let Ok(mut job) = state.download.lock() {
+        job.take();
+    }
+
+    match outcome {
+        Some(Ok((update, path))) => {
+            let Ok(mut ready) = state.ready.lock() else {
+                return Err(failure(FailureReason::Failed, UNKNOWN_STATE));
+            };
+            *ready = Some(ReadyUpdate { update, path });
+            Ok(UpdateReady { version })
+        }
+        Some(Err(error)) => Err(error),
+        None => Err(failure(
+            FailureReason::Cancelled,
+            "the download was cancelled",
+        )),
+    }
+}
+
+/// Install a package downloaded by [`download_update`] and remove it.
+#[tauri::command]
+pub async fn install_downloaded(state: State<'_, UpdaterState>) -> Result<(), UpdateFailure> {
+    let ready = {
+        let Ok(mut ready) = state.ready.lock() else {
+            return Err(failure(FailureReason::Failed, UNKNOWN_STATE));
+        };
+        ready.take()
+    }
+    .ok_or_else(|| {
+        failure(
+            FailureReason::Failed,
+            "no downloaded update is waiting to be installed",
         )
-        .await
-        .map_err(|error| failure(reason_of(&error), error.to_string()))
+    })?;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = fs::read(&ready.path)
+            .map_err(|error| failure(FailureReason::Failed, error.to_string()))?;
+        let outcome = ready
+            .update
+            .install(&bytes)
+            .map_err(|error| failure(reason_of(&error), error.to_string()));
+        let _ = fs::remove_file(&ready.path);
+        outcome
+    })
+    .await
+    .map_err(|error| failure(FailureReason::Failed, error.to_string()))?
+}
+
+/// Cancel a running download or drop a downloaded package.
+#[tauri::command]
+pub fn cancel_update(state: State<'_, UpdaterState>) -> Result<(), UpdateFailure> {
+    let job = {
+        let Ok(mut job) = state.download.lock() else {
+            return Err(failure(FailureReason::Failed, UNKNOWN_STATE));
+        };
+        job.take()
+    };
+    if let Some(job) = job {
+        job.abort();
+    }
+
+    let ready = {
+        let Ok(mut ready) = state.ready.lock() else {
+            return Err(failure(FailureReason::Failed, UNKNOWN_STATE));
+        };
+        ready.take()
+    };
+    if let Some(ready) = ready {
+        let _ = fs::remove_file(ready.path);
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
@@ -231,6 +363,16 @@ mod tests {
         .expect("serialize failure");
         assert_eq!(failure["reason"], "unreachable");
         assert_eq!(failure["detail"], "timeout");
+    }
+
+    #[test]
+    fn a_cancelled_download_is_a_distinct_reason() {
+        let failure = serde_json::to_value(super::UpdateFailure {
+            reason: super::FailureReason::Cancelled,
+            detail: "cancelled".to_owned(),
+        })
+        .expect("serialize cancellation");
+        assert_eq!(failure["reason"], "cancelled");
     }
 
     #[test]

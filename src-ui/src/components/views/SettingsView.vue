@@ -164,6 +164,12 @@ const arabicStack = computed(
     <p v-else-if="props.updateStatus === 'unpublished'" class="settings-hint">
       {{ t("updatesUnpublished") }}
     </p>
+    <p v-else-if="props.updateStatus === 'downloading'" class="settings-hint">
+      {{ t("updatesDownloading") }}
+    </p>
+    <p v-else-if="props.updateStatus === 'ready'" class="settings-hint">
+      {{ t("updateReadyTitle") }}
+    </p>
     <p
       v-else-if="props.updateStatus === 'error'"
       class="settings-hint"
