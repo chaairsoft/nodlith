@@ -76,9 +76,13 @@ jobs:
         shell: bash
         run: |
           mkdir -p release-assets
+          # Only our own bundles: the AppImage tooling (linuxdeploy and its
+          # plugin) also lands under the bundle directory on some runners, and a
+          # bare *.AppImage glob published it as a release asset.
           find src-tauri/target/release/bundle -type f \
-            \( -name '*.deb' -o -name '*.AppImage' -o -name '*.AppImage.tar.gz' \
-               -o -name '*.exe' -o -name '*.nsis.zip' -o -name '*.sig' \) \
+            \( -name 'Nodlith_*.deb' -o -name 'Nodlith_*.AppImage' \
+               -o -name 'Nodlith_*.exe' -o -name 'Nodlith_*.zip' \
+               -o -name 'Nodlith_*.sig' \) \
             -exec cp {} release-assets/ \;
           ls -lh release-assets
 
