@@ -6,6 +6,21 @@ in-app update dialog displays.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-28
+
+### Added
+
+- Update downloads can be cancelled, and they can continue in the background.
+  Closing the dialog no longer stops the download: progress moves to the status
+  bar, the verified package waits until you install it, and cancelling returns
+  to "update available" without leaving a partial file.
+
+### Changed
+
+- Downloading and installing are now separate steps. A finished download is kept
+  in the cache directory (signature already verified) and installed only when you
+  choose to restart.
+
 ## [0.1.1] - 2026-11-28
 
 ### Added
