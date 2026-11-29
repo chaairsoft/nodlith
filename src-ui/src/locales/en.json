@@ -188,5 +188,13 @@
   "cancelDownload": "Cancel download",
   "updateCancelled": "Update download cancelled.",
   "updateReadyNotice": "Update downloaded. Install it from the status bar.",
-  "updatesDownloading": "Downloading the update…"
+  "updatesDownloading": "Downloading the update…",
+  "externalChangeTitle": "This note changed on disk.",
+  "externalChangeHint": "Reload it, or keep your edits and overwrite the file.",
+  "reloadFromDisk": "Reload from disk",
+  "keepMyVersion": "Keep my version",
+  "noteMissingTitle": "This note was deleted on disk.",
+  "noteMissingHint": "Saving recreates it; closing discards the buffer.",
+  "keepEditing": "Keep editing",
+  "closeTab": "Close tab"
 }

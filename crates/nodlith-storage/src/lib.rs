@@ -5,3 +5,4 @@
 //! types and never depends on a UI.
 
 pub mod filesystem;
+pub mod watcher;

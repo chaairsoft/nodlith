@@ -10,6 +10,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(nodlith_runtime::SharedWorkspace::default())
         .manage(updater::UpdaterState::default())
+        .manage(backend::WatchState::default())
         .invoke_handler(tauri::generate_handler![
             backend::default_vault,
             backend::open_vault,

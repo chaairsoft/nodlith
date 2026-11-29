@@ -6,6 +6,22 @@ in-app update dialog displays.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-11-29
+
+### Added
+
+- External change detection. The open vault is watched, so notes created, edited,
+  or deleted by another editor, a sync client, or `git` update the tree without a
+  manual refresh. A clean tab reloads silently; a tab with unsaved edits shows a
+  banner offering "Reload from disk" or "Keep my version"; a note deleted on disk
+  is marked as missing instead of vanishing, so its buffer can still be saved
+  back.
+
+### Changed
+
+- Watcher events are debounced by 400 ms and skip version-control and build
+  directories, so a checkout or a sync burst produces one update.
+
 ## [0.1.2] - 2026-11-28
 
 ### Added
