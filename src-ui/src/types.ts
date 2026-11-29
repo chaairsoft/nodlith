@@ -169,3 +169,9 @@ export interface Session {
   modes: Record<string, ViewMode>;
   expanded: string[];
 }
+
+/** A change reported by the vault watcher. */
+export interface VaultChange {
+  kind: "created" | "modified" | "removed";
+  paths: string[];
+}

@@ -9,6 +9,7 @@ import {
   watch,
 } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import Eye from "lucide-vue-next/dist/esm/icons/eye";
 import FilePlus from "lucide-vue-next/dist/esm/icons/file-plus";
@@ -62,6 +63,7 @@ import { renderMarkdown } from "./lib/markdown";
 import { updateFailure, updateIssueKey } from "./lib/update";
 import { contentQueryReady } from "./lib/search";
 import { restorableFolders, restorableTabs } from "./lib/session";
+import { externalTabAction } from "./lib/watch";
 import { resolveTheme } from "./lib/theme";
 import { translate, translateFormat, type MessageKey } from "./lib/i18n";
 import type {
@@ -87,6 +89,7 @@ import type {
   UpdateStatus,
   ViewMode,
   UnresolvedLink,
+  VaultChange,
   VaultSummary,
 } from "./types";
 
@@ -242,6 +245,8 @@ const pendingClose = ref<NoteMeta | null>(null);
 let unlistenClose: (() => void) | null = null;
 let searchTimer: number | undefined;
 let sessionTimer: number | undefined;
+let vaultRefreshTimer: number | undefined;
+let unlistenVault: (() => void) | null = null;
 let sessionRestoring = false;
 
 const html = computed(() => renderMarkdown(content.value));
@@ -348,6 +353,8 @@ const updateDetail = ref("");
 const pendingUpdateInfo = ref<{ version: string; notes: string } | null>(null);
 const updateDownloading = ref(false);
 const updateBackground = ref(false);
+const externalConflicts = ref<Set<string>>(new Set());
+const missingTabs = ref<Set<string>>(new Set());
 const updateProgress = ref(0);
 let autoCheckTimer: number | undefined;
 let settingsTimer: number | undefined;
@@ -679,6 +686,109 @@ async function installDownloadedUpdate() {
   }
 }
 
+function markTab(set: Set<string>, path: string, present: boolean): Set<string> {
+  if (present === set.has(path)) return set;
+  const next = new Set(set);
+  if (present) next.add(path);
+  else next.delete(path);
+  return next;
+}
+
+function scheduleVaultRefresh() {
+  if (vaultRefreshTimer) window.clearTimeout(vaultRefreshTimer);
+  vaultRefreshTimer = window.setTimeout(() => {
+    vaultRefreshTimer = undefined;
+    void refreshVault(true);
+  }, 500);
+}
+
+async function reloadTabFromDisk(tab: NoteMeta) {
+  const buffer = buffers[tab.path];
+  if (!buffer) return;
+  try {
+    const loaded = await api.readNote(tab.path);
+    buffer.content = loaded.content;
+    buffer.saved = loaded.content;
+    buffer.modifiedMillis = loaded.modifiedMillis;
+    buffer.truncated = loaded.truncated;
+    buffer.readOnly = loaded.readOnly;
+    if (active.value?.path === tab.path) {
+      content.value = loaded.content;
+      savedContent.value = loaded.content;
+      modifiedMillis.value = loaded.modifiedMillis;
+      truncated.value = loaded.truncated;
+      readOnly.value = loaded.readOnly;
+      if (loaded.readOnly) mode.value = "preview";
+    }
+  } catch {
+    // The file may have vanished between the event and the read.
+  }
+}
+
+/** React to a change made outside the app. */
+async function onVaultChanged(change: VaultChange) {
+  // Modified notes we already know about do not need a full rescan; only new or
+  // removed paths change the tree. This keeps saving cheap.
+  const known = new Set(notes.value.map((note) => note.relative));
+  if (change.kind !== "modified" || change.paths.some((path) => !known.has(path))) {
+    scheduleVaultRefresh();
+  }
+
+  for (const relative of change.paths) {
+    const tab = tabs.value.find((item) => item.relative === relative);
+    if (!tab) continue;
+    const buffer = buffers[tab.path];
+    if (!buffer) continue;
+
+    const dirty = buffer.content !== buffer.saved;
+    const action = externalTabAction(change.kind, dirty);
+
+    if (action === "missing") {
+      missingTabs.value = markTab(missingTabs.value, tab.path, true);
+      continue;
+    }
+
+    missingTabs.value = markTab(missingTabs.value, tab.path, false);
+    if (action === "conflict") {
+      externalConflicts.value = markTab(externalConflicts.value, tab.path, true);
+      continue;
+    }
+
+    externalConflicts.value = markTab(externalConflicts.value, tab.path, false);
+    await reloadTabFromDisk(tab);
+  }
+}
+
+const activeExternal = computed<"conflict" | "missing" | null>(() => {
+  const note = active.value;
+  if (!note) return null;
+  if (missingTabs.value.has(note.path)) return "missing";
+  if (externalConflicts.value.has(note.path)) return "conflict";
+  return null;
+});
+
+function reloadActiveFromDisk() {
+  const note = active.value;
+  if (!note) return;
+  externalConflicts.value = markTab(externalConflicts.value, note.path, false);
+  void reloadTabFromDisk(note);
+}
+
+async function keepMyVersion() {
+  const note = active.value;
+  if (!note) return;
+  const saved = await save(true);
+  if (saved) {
+    externalConflicts.value = markTab(externalConflicts.value, note.path, false);
+  }
+}
+
+function keepEditingMissing() {
+  const note = active.value;
+  if (!note) return;
+  missingTabs.value = markTab(missingTabs.value, note.path, false);
+}
+
 function requestResetSettings() {
   modal.value = "reset-settings";
 }
@@ -855,6 +965,8 @@ async function pickVault() {
     const selected = await openDialog({ directory: true, multiple: false });
     if (typeof selected === "string") {
       await saveSessionNow();
+      externalConflicts.value = new Set();
+      missingTabs.value = new Set();
       tabs.value = [];
       active.value = null;
       for (const path of Object.keys(buffers)) delete buffers[path];
@@ -1831,7 +1943,7 @@ function forgetPrefix(prefix: string) {
   }
 }
 
-async function refreshVault() {
+async function refreshVault(keepMissing = false) {
   const root = vault.value?.root;
   if (!root || refreshing.value) return;
   refreshing.value = true;
@@ -1850,13 +1962,17 @@ async function refreshVault() {
         removedDirty = true;
         continue;
       }
+      if (keepMissing) {
+        // The watcher marks the tab as missing and lets the user decide.
+        continue;
+      }
       forgetEntry(tab.path);
       removed += 1;
     }
 
-    if (removedDirty) {
+    if (!keepMissing && removedDirty) {
       setNotice(t("refreshRemovedDirty"), "warning");
-    } else if (removed > 0) {
+    } else if (!keepMissing && removed > 0) {
       setNotice(tFormat("refreshRemoved", { count: removed }));
     }
   } catch (error) {
@@ -2284,6 +2400,9 @@ onMounted(async () => {
   window.addEventListener("blur", onWindowBlur);
   window.addEventListener("focus", onWindowFocus);
   if (isTauriRuntime()) {
+    unlistenVault = await listen<VaultChange>("vault:changed", (event) => {
+      void onVaultChanged(event.payload);
+    });
     unlistenClose = await getCurrentWindow().onCloseRequested((event) => {
       if (dirtyAny.value) {
         event.preventDefault();
@@ -2305,7 +2424,9 @@ onBeforeUnmount(() => {
   window.removeEventListener("resize", closeExplorerMenu);
   window.removeEventListener("blur", onWindowBlur);
   window.removeEventListener("focus", onWindowFocus);
+  unlistenVault?.();
   unlistenClose?.();
+  if (vaultRefreshTimer) window.clearTimeout(vaultRefreshTimer);
   if (sessionTimer) window.clearTimeout(sessionTimer);
   void saveSessionNow();
   cancelAutoCheck();
@@ -2539,6 +2660,45 @@ watch([search, paletteMode], () => {
             <div class="note-stats">
               {{ activeBytes }} {{ t("noteBytes") }} · {{ activeLines }} {{ t("noteLines") }}
               <span v-if="truncated"> · {{ t("truncated") }}</span>
+            </div>
+            <div v-if="activeExternal" class="external-banner">
+              <div class="external-text">
+                <strong>
+                  {{
+                    activeExternal === "missing"
+                      ? t("noteMissingTitle")
+                      : t("externalChangeTitle")
+                  }}
+                </strong>
+                <span>
+                  {{
+                    activeExternal === "missing"
+                      ? t("noteMissingHint")
+                      : t("externalChangeHint")
+                  }}
+                </span>
+              </div>
+              <div class="external-actions">
+                <template v-if="activeExternal === 'missing'">
+                  <button class="ghost-button" @click="keepEditingMissing">
+                    {{ t("keepEditing") }}
+                  </button>
+                  <button
+                    class="ghost-button danger"
+                    @click="active && closeTab(active)"
+                  >
+                    {{ t("closeTab") }}
+                  </button>
+                </template>
+                <template v-else>
+                  <button class="ghost-button" @click="reloadActiveFromDisk">
+                    {{ t("reloadFromDisk") }}
+                  </button>
+                  <button class="ghost-button" @click="keepMyVersion">
+                    {{ t("keepMyVersion") }}
+                  </button>
+                </template>
+              </div>
             </div>
             <div class="note-body" :style="{ fontFamily: noteFontFamily }">
               <MarkdownEditor

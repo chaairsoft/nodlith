@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use nodlith_core::dto::{
     GraphDto, NoteDocumentDto, NoteSummaryDto, SavedNoteDto, SearchHitDto, TagGroupDto,
@@ -6,6 +7,8 @@ use nodlith_core::dto::{
 };
 use nodlith_runtime::{RuntimeError, SharedWorkspace, TrashEntryDto};
 use nodlith_settings::{Session, SessionStore, Settings, SettingsStore};
+use nodlith_storage::watcher::{VaultEvent, VaultWatcher};
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 #[tauri::command]
@@ -21,10 +24,48 @@ pub fn default_vault(app: AppHandle) -> Result<Option<String>, RuntimeError> {
     Ok(None)
 }
 
+/// The running vault watcher, if it could be started.
+///
+/// Dropping the watcher stops watching, so replacing it on every open is enough
+/// to guarantee exactly one active watch.
+#[derive(Default)]
+pub struct WatchState(Mutex<Option<VaultWatcher>>);
+
+#[derive(Clone, Serialize)]
+struct VaultChangePayload {
+    kind: &'static str,
+    paths: Vec<String>,
+}
+
+fn restart_watcher(app: &AppHandle, watch: &State<'_, WatchState>, root: Option<PathBuf>) {
+    let Ok(mut slot) = watch.0.lock() else {
+        return;
+    };
+    *slot = None;
+
+    let Some(root) = root else {
+        return;
+    };
+
+    let handle = app.clone();
+    match VaultWatcher::start(&root, move |event: VaultEvent| {
+        let payload = VaultChangePayload {
+            kind: event.kind.as_str(),
+            paths: event.paths,
+        };
+        let _ = handle.emit("vault:changed", payload);
+    }) {
+        Ok(watcher) => *slot = Some(watcher),
+        // A missing watch is not fatal: the interface keeps its manual refresh.
+        Err(error) => log::warn!("vault watcher unavailable: {error}"),
+    }
+}
+
 #[tauri::command]
 pub fn open_vault(
     app: AppHandle,
     state: State<'_, SharedWorkspace>,
+    watch: State<'_, WatchState>,
     path: String,
 ) -> Result<VaultSummaryDto, RuntimeError> {
     let _ = app.emit("vault_scan_started", serde_json::json!({ "path": path }));
@@ -32,13 +73,21 @@ pub fn open_vault(
         let mut workspace = state.lock()?;
         workspace.open(Path::new(&path))?
     };
+    let root = state.lock()?.root().map(Path::to_path_buf);
+    restart_watcher(&app, &watch, root);
     let _ = app.emit("vault_scan_finished", &summary);
     let _ = app.emit("index_finished", &summary);
     Ok(summary)
 }
 
 #[tauri::command]
-pub fn close_vault(state: State<'_, SharedWorkspace>) -> Result<(), RuntimeError> {
+pub fn close_vault(
+    state: State<'_, SharedWorkspace>,
+    watch: State<'_, WatchState>,
+) -> Result<(), RuntimeError> {
+    if let Ok(mut slot) = watch.0.lock() {
+        *slot = None;
+    }
     state.lock()?.close();
     Ok(())
 }

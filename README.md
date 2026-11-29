@@ -28,6 +28,8 @@
 
 - Open any folder as a vault; the last vault is restored on launch.
 - Open tabs, the active note, and expanded folders return after a restart.
+- Notes changed outside the app (another editor, a sync client, git) update the
+  tree without a manual refresh; a tab with unsaved edits asks before reloading.
 - Plain Markdown only: `.md` / `.markdown`, folders, and attachments beside notes.
 - Vault scan with warnings for unreadable entries; symlinks are skipped.
 - Create, rename, move, and delete notes and folders.

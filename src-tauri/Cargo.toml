@@ -29,6 +29,7 @@ tauri-plugin-process = "2"
 tauri-plugin-updater = "2"
 nodlith-runtime = { path = "../crates/nodlith-runtime" }
 nodlith-settings = { path = "../crates/nodlith-settings" }
+nodlith-storage = { path = "../crates/nodlith-storage" }
 nodlith-core = { path = "../crates/nodlith-core" }
 
 # The Tauri shell pulls in GTK/WebKit. Dropping dependency debug info keeps

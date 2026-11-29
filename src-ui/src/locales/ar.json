@@ -188,5 +188,13 @@
   "cancelDownload": "إلغاء التنزيل",
   "updateCancelled": "أُلغي تنزيل التحديث.",
   "updateReadyNotice": "نُزّل التحديث. ثبّته من شريط الحالة.",
-  "updatesDownloading": "جارٍ تنزيل التحديث…"
+  "updatesDownloading": "جارٍ تنزيل التحديث…",
+  "externalChangeTitle": "تغيّرت هذه الملاحظة على القرص.",
+  "externalChangeHint": "أعد قراءتها، أو أبقِ تعديلاتك واكتب فوق الملف.",
+  "reloadFromDisk": "إعادة القراءة من القرص",
+  "keepMyVersion": "إبقاء نسختي",
+  "noteMissingTitle": "حُذفت هذه الملاحظة من القرص.",
+  "noteMissingHint": "الحفظ ينشئها من جديد، والإغلاق يتخلّص من التعديلات.",
+  "keepEditing": "متابعة التحرير",
+  "closeTab": "إغلاق التبويب"
 }
