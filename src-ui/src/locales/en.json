@@ -200,5 +200,8 @@
   "exportVault": "Export vault…",
   "importVault": "Import vault…",
   "exportDone": "Exported {count} files.",
-  "importDone": "Imported {count} files into {path}."
+  "importDone": "Imported {count} files into {path}.",
+  "autosave": "Autosave",
+  "autosaveOff": "Off",
+  "autosaveHint": "Saves dirty notes on a timer. Unsaved edits are also kept for recovery after a crash."
 }

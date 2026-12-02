@@ -157,6 +157,7 @@ export interface UiSettings {
   viewMode: ViewMode;
   lastVault: string | null;
   updateMode: UpdateMode;
+  autosaveSeconds: number;
   updatePrompted: boolean;
   lastUpdateCheck: number | null;
 }

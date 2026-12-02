@@ -22,6 +22,7 @@ const arabicFontId = defineModel<string>("arabicFontId", { required: true });
 
 const emit = defineEmits<{
   "reset-settings": [];
+  "set-autosave": [seconds: number];
   "export-vault": [];
   "import-vault": [];
   "clear-cache": [];
@@ -42,11 +43,17 @@ const props = defineProps<{
   updateDetail: string;
   updateVersion: string | null;
   dataBusy: boolean;
+  autosaveSeconds: number;
 }>();
 
 const t = (key: MessageKey) => translate(language.value, key);
 const tFormat = (key: MessageKey, values: Record<string, string | number>) =>
   translateFormat(language.value, key, values);
+
+function onAutosaveChange(event: Event) {
+  const value = Number((event.target as HTMLSelectElement).value);
+  emit("set-autosave", Number.isFinite(value) ? value : 0);
+}
 
 function onToggleAutoUpdates(event: Event) {
   const checked = (event.target as HTMLInputElement).checked;
@@ -185,6 +192,21 @@ const arabicStack = computed(
   <section class="card">
     <h3>{{ t("dataSettings") }}</h3>
     <p class="settings-hint">{{ t("dataSettingsHint") }}</p>
+    <div class="settings-field">
+      <label for="autosave">{{ t("autosave") }}</label>
+      <select
+        id="autosave"
+        :value="props.autosaveSeconds"
+        @change="onAutosaveChange"
+      >
+        <option :value="0">{{ t("autosaveOff") }}</option>
+        <option :value="15">15 s</option>
+        <option :value="30">30 s</option>
+        <option :value="60">60 s</option>
+        <option :value="120">120 s</option>
+      </select>
+      <p class="settings-hint">{{ t("autosaveHint") }}</p>
+    </div>
     <div class="settings-actions">
       <button class="ghost-button" :disabled="props.dataBusy" @click="emit('export-vault')">
         {{ t("exportVault") }}

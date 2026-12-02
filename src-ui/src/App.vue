@@ -344,6 +344,7 @@ const settingsLoaded = ref(false);
 const appVersion = ref("0.1.3");
 const updaterSupported = ref(false);
 const updateMode = ref<UpdateMode>("off");
+const autosaveSeconds = ref(0);
 const updatePrompted = ref(false);
 const lastUpdateCheck = ref<number | null>(null);
 const updateChecking = ref(false);
@@ -374,6 +375,7 @@ function currentSettings(): UiSettings {
     viewMode: lastMode.value,
     lastVault: vault.value?.root ?? null,
     updateMode: updateMode.value,
+    autosaveSeconds: autosaveSeconds.value,
     updatePrompted: updatePrompted.value,
     lastUpdateCheck: lastUpdateCheck.value,
   };
@@ -390,6 +392,7 @@ function applySettings(settings: UiSettings) {
   inspectorWidth.value = settings.inspectorWidth;
   lastMode.value = settings.viewMode === "preview" ? "preview" : "edit";
   updateMode.value = settings.updateMode;
+  autosaveSeconds.value = settings.autosaveSeconds ?? 0;
   updatePrompted.value = settings.updatePrompted;
   lastUpdateCheck.value = settings.lastUpdateCheck;
 }
@@ -521,6 +524,11 @@ async function initUpdater() {
     return;
   }
   if (updateMode.value === "auto") scheduleAutoCheck();
+}
+
+function setAutosaveSeconds(seconds: number) {
+  autosaveSeconds.value = Math.max(0, Math.min(3600, Math.round(seconds)));
+  scheduleSettingsSave();
 }
 
 function setUpdateMode(mode: UpdateMode) {
@@ -2922,9 +2930,11 @@ watch([search, paletteMode], () => {
           :update-detail="updateDetail"
           :update-version="pendingUpdateInfo?.version ?? null"
           :data-busy="dataBusy"
+          :autosave-seconds="autosaveSeconds"
           @check-updates="checkForUpdates(true)"
           @set-update-mode="setUpdateMode"
           @reset-settings="requestResetSettings"
+          @set-autosave="setAutosaveSeconds"
           @export-vault="exportVaultArchive"
           @import-vault="importVaultArchive"
           @clear-cache="clearCache"

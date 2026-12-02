@@ -96,7 +96,7 @@ impl SessionStore {
             path: directory
                 .as_ref()
                 .join("sessions")
-                .join(format!("{}.ron", session_key(vault))),
+                .join(format!("{}.ron", vault_key(vault))),
         }
     }
 
@@ -160,7 +160,7 @@ impl SessionStore {
 
 /// A stable file name for a vault path. FNV-1a keeps it dependency-free and
 /// stable across releases, and a readable slug helps when debugging.
-fn session_key(vault: &Path) -> String {
+pub(crate) fn vault_key(vault: &Path) -> String {
     let text = vault.to_string_lossy();
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in text.as_bytes() {

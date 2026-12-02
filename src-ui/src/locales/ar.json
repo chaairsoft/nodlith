@@ -200,5 +200,8 @@
   "exportVault": "تصدير المخزن…",
   "importVault": "استيراد مخزن…",
   "exportDone": "تم تصدير {count} ملفًا.",
-  "importDone": "تم استيراد {count} ملفًا إلى {path}."
+  "importDone": "تم استيراد {count} ملفًا إلى {path}.",
+  "autosave": "الحفظ التلقائي",
+  "autosaveOff": "معطّل",
+  "autosaveHint": "يحفظ الملاحظات غير المحفوظة دوريًا، ويحتفظ بالتعديلات للاسترداد بعد انهيار."
 }

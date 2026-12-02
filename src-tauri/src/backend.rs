@@ -6,7 +6,7 @@ use nodlith_core::dto::{
     UnresolvedLinkDto, VaultSummaryDto,
 };
 use nodlith_runtime::{RuntimeError, SharedWorkspace, TrashEntryDto};
-use nodlith_settings::{Session, SessionStore, Settings, SettingsStore};
+use nodlith_settings::{Recovery, RecoveryStore, Session, SessionStore, Settings, SettingsStore};
 use nodlith_storage::archive::{self, ExportSummary, ImportSummary};
 use nodlith_storage::watcher::{VaultEvent, VaultWatcher};
 use serde::Serialize;
@@ -421,6 +421,69 @@ pub fn import_vault(
     destination: String,
 ) -> Result<ImportSummary, RuntimeError> {
     archive::import_vault(Path::new(&archive_path), Path::new(&destination)).map_err(archive_error)
+}
+
+fn recovery_store(app: &AppHandle, vault: &Path) -> Result<RecoveryStore, RuntimeError> {
+    let directory = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })?;
+    Ok(RecoveryStore::in_directory(&directory, vault))
+}
+
+/// Unsaved edits mirrored for crash recovery, if any.
+#[tauri::command]
+pub fn read_recovery(
+    state: State<'_, SharedWorkspace>,
+    app: AppHandle,
+) -> Result<Option<Recovery>, RuntimeError> {
+    let root = state.lock()?.root().map(Path::to_path_buf);
+    let Some(root) = root else {
+        return Ok(None);
+    };
+
+    recovery_store(&app, &root)?
+        .load()
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })
+}
+
+#[tauri::command]
+pub fn write_recovery(
+    state: State<'_, SharedWorkspace>,
+    app: AppHandle,
+    recovery: Recovery,
+) -> Result<(), RuntimeError> {
+    let root = state.lock()?.root().map(Path::to_path_buf);
+    let Some(root) = root else {
+        return Ok(());
+    };
+
+    recovery_store(&app, &root)?
+        .save(&recovery)
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })
+}
+
+#[tauri::command]
+pub fn clear_recovery(
+    state: State<'_, SharedWorkspace>,
+    app: AppHandle,
+) -> Result<(), RuntimeError> {
+    let root = state.lock()?.root().map(Path::to_path_buf);
+    let Some(root) = root else {
+        return Ok(());
+    };
+
+    recovery_store(&app, &root)?
+        .clear()
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })
 }
 
 /// Restore the interface session saved for the open vault, if any.
