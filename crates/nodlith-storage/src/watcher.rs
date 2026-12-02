@@ -94,12 +94,14 @@ fn classify(kind: &EventKind) -> Option<VaultEventKind> {
 fn relative_tracked(root: &Path, path: &Path) -> Option<String> {
     let relative = path.strip_prefix(root).ok()?;
     let mut parts = Vec::new();
+    let mut current = root.to_path_buf();
 
     for component in relative.components() {
         match component {
             Component::Normal(name) => {
                 let name = name.to_str()?;
-                if crate::ignore::is_ignored(name) {
+                current.push(name);
+                if crate::ignore::is_ignored(&current, name) {
                     return None;
                 }
                 parts.push(name);

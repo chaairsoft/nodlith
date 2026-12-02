@@ -132,11 +132,10 @@ pub fn export_vault(root: &Path, destination: &Path) -> Result<ExportSummary, Ar
 
         for entry in entries {
             let name = entry.file_name().to_string_lossy().to_string();
-            if is_ignored(&name) {
+            let path = entry.path();
+            if is_ignored(&path, &name) {
                 continue;
             }
-
-            let path = entry.path();
             let file_type = entry.file_type().map_err(|error| io(&path, error))?;
 
             if file_type.is_dir() {
