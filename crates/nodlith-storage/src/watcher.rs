@@ -19,9 +19,6 @@ use notify_debouncer_full::{
 /// Coalesce bursts of events into one batch.
 pub const DEBOUNCE: Duration = Duration::from_millis(400);
 
-/// Directories that never contain notes worth tracking.
-const IGNORED_DIRS: [&str; 4] = [".git", "node_modules", "target", "__pycache__"];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VaultEventKind {
     Created,
@@ -97,12 +94,14 @@ fn classify(kind: &EventKind) -> Option<VaultEventKind> {
 fn relative_tracked(root: &Path, path: &Path) -> Option<String> {
     let relative = path.strip_prefix(root).ok()?;
     let mut parts = Vec::new();
+    let mut current = root.to_path_buf();
 
     for component in relative.components() {
         match component {
             Component::Normal(name) => {
                 let name = name.to_str()?;
-                if name.starts_with('.') || IGNORED_DIRS.contains(&name) {
+                current.push(name);
+                if crate::ignore::is_ignored(&current, name) {
                     return None;
                 }
                 parts.push(name);

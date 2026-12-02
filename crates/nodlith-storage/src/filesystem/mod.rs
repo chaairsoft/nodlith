@@ -14,8 +14,6 @@ use nodlith_core::vault::{
 };
 
 /// Directories that are never part of a knowledge vault scan.
-const IGNORED_DIRECTORIES: &[&str] = &["node_modules", "target"];
-
 /// Maximum number of non-fatal warnings retained for the UI.
 const MAX_WARNINGS: usize = 32;
 
@@ -191,20 +189,13 @@ fn scan_directory(
         let file_name = entry.file_name();
         let display_name = file_name.to_string_lossy().into_owned();
 
-        if display_name.starts_with('.') {
+        let path = entry.path();
+
+        if crate::ignore::is_ignored(&path, &display_name) {
             continue;
         }
 
-        let path = entry.path();
-
         if file_type.is_dir() {
-            if IGNORED_DIRECTORIES
-                .iter()
-                .any(|ignored| display_name.eq_ignore_ascii_case(ignored))
-            {
-                continue;
-            }
-
             let children = scan_directory(root, &path, depth + 1, scan)?;
             directories.push(VaultNode::Directory(VaultDirectory {
                 path,

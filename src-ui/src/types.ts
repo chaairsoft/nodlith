@@ -157,6 +157,7 @@ export interface UiSettings {
   viewMode: ViewMode;
   lastVault: string | null;
   updateMode: UpdateMode;
+  autosaveSeconds: number;
   updatePrompted: boolean;
   lastUpdateCheck: number | null;
 }
@@ -174,4 +175,27 @@ export interface Session {
 export interface VaultChange {
   kind: "created" | "modified" | "removed";
   paths: string[];
+}
+
+export interface ExportSummary {
+  files: number;
+  bytes: number;
+}
+
+export interface ImportSummary {
+  files: number;
+  bytes: number;
+  destination: string;
+}
+
+export interface RecoveryEntry {
+  path: string;
+  content: string;
+  modifiedMillis: number | null;
+}
+
+export interface Recovery {
+  version: number;
+  savedAt: number;
+  entries: RecoveryEntry[];
 }

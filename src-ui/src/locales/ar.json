@@ -196,5 +196,19 @@
   "noteMissingTitle": "حُذفت هذه الملاحظة من القرص.",
   "noteMissingHint": "الحفظ ينشئها من جديد، والإغلاق يتخلّص من التعديلات.",
   "keepEditing": "متابعة التحرير",
-  "closeTab": "إغلاق التبويب"
+  "closeTab": "إغلاق التبويب",
+  "exportVault": "تصدير المخزن…",
+  "importVault": "استيراد مخزن…",
+  "exportDone": "تم تصدير {count} ملفًا.",
+  "importDone": "تم استيراد {count} ملفًا إلى {path}.",
+  "autosave": "الحفظ التلقائي",
+  "autosaveOff": "معطّل",
+  "autosaveHint": "يحفظ الملاحظات غير المحفوظة دوريًا، ويحتفظ بالتعديلات للاسترداد بعد انهيار.",
+  "recoveryTitle": "وُجدت تعديلات غير محفوظة",
+  "recoveryHint": "لم تُحفظ {count} ملاحظة من الجلسة السابقة.",
+  "recoveryRestore": "استردادها",
+  "recoveryDiscard": "تجاهلها",
+  "recoveryRestored": "تم استرداد {count} ملاحظة.",
+  "recoveryDiscarded": "تم تجاهل التعديلات غير المحفوظة.",
+  "autosaveConflict": "تعذّر الحفظ التلقائي لملاحظة تغيّرت على القرص."
 }

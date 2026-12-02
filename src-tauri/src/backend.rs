@@ -6,7 +6,8 @@ use nodlith_core::dto::{
     UnresolvedLinkDto, VaultSummaryDto,
 };
 use nodlith_runtime::{RuntimeError, SharedWorkspace, TrashEntryDto};
-use nodlith_settings::{Session, SessionStore, Settings, SettingsStore};
+use nodlith_settings::{Recovery, RecoveryStore, Session, SessionStore, Settings, SettingsStore};
+use nodlith_storage::archive::{self, ExportSummary, ImportSummary};
 use nodlith_storage::watcher::{VaultEvent, VaultWatcher};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -390,6 +391,99 @@ fn session_store(app: &AppHandle, vault: &Path) -> Result<SessionStore, RuntimeE
             detail: error.to_string(),
         })?;
     Ok(SessionStore::in_directory(&directory, vault))
+}
+
+fn archive_error(error: archive::ArchiveError) -> RuntimeError {
+    RuntimeError::Internal {
+        detail: error.to_string(),
+    }
+}
+
+/// Write the open vault to a ZIP archive at `destination`.
+#[tauri::command]
+pub fn export_vault(
+    state: State<'_, SharedWorkspace>,
+    destination: String,
+) -> Result<ExportSummary, RuntimeError> {
+    let root = state
+        .lock()?
+        .root()
+        .map(Path::to_path_buf)
+        .ok_or(RuntimeError::NoVault)?;
+
+    archive::export_vault(&root, Path::new(&destination)).map_err(archive_error)
+}
+
+/// Extract a Nodlith archive into `destination`, which must be new or empty.
+#[tauri::command]
+pub fn import_vault(
+    archive_path: String,
+    destination: String,
+) -> Result<ImportSummary, RuntimeError> {
+    archive::import_vault(Path::new(&archive_path), Path::new(&destination)).map_err(archive_error)
+}
+
+fn recovery_store(app: &AppHandle, vault: &Path) -> Result<RecoveryStore, RuntimeError> {
+    let directory = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })?;
+    Ok(RecoveryStore::in_directory(&directory, vault))
+}
+
+/// Unsaved edits mirrored for crash recovery, if any.
+#[tauri::command]
+pub fn read_recovery(
+    state: State<'_, SharedWorkspace>,
+    app: AppHandle,
+) -> Result<Option<Recovery>, RuntimeError> {
+    let root = state.lock()?.root().map(Path::to_path_buf);
+    let Some(root) = root else {
+        return Ok(None);
+    };
+
+    recovery_store(&app, &root)?
+        .load()
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })
+}
+
+#[tauri::command]
+pub fn write_recovery(
+    state: State<'_, SharedWorkspace>,
+    app: AppHandle,
+    recovery: Recovery,
+) -> Result<(), RuntimeError> {
+    let root = state.lock()?.root().map(Path::to_path_buf);
+    let Some(root) = root else {
+        return Ok(());
+    };
+
+    recovery_store(&app, &root)?
+        .save(&recovery)
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })
+}
+
+#[tauri::command]
+pub fn clear_recovery(
+    state: State<'_, SharedWorkspace>,
+    app: AppHandle,
+) -> Result<(), RuntimeError> {
+    let root = state.lock()?.root().map(Path::to_path_buf);
+    let Some(root) = root else {
+        return Ok(());
+    };
+
+    recovery_store(&app, &root)?
+        .clear()
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })
 }
 
 /// Restore the interface session saved for the open vault, if any.

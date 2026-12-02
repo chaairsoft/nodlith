@@ -10,8 +10,10 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+mod recovery;
 mod session;
 
+pub use recovery::{RECOVERY_VERSION, Recovery, RecoveryEntry, RecoveryStore};
 pub use session::{SESSION_VERSION, Session, SessionStore};
 
 /// Current settings schema version.
@@ -84,6 +86,8 @@ pub struct Settings {
     pub view_mode: ViewMode,
     pub last_vault: Option<String>,
     pub update_mode: UpdateMode,
+    /// Seconds between automatic saves of dirty notes; 0 disables autosave.
+    pub autosave_seconds: u32,
     pub update_prompted: bool,
     pub last_update_check: Option<u64>,
 }
@@ -103,6 +107,7 @@ impl Default for Settings {
             view_mode: ViewMode::Edit,
             last_vault: None,
             update_mode: UpdateMode::Off,
+            autosave_seconds: 0,
             update_prompted: false,
             last_update_check: None,
         }
@@ -120,6 +125,7 @@ impl Settings {
         if previous < 2 && self.font_arabic == "ibm-plex-arabic" {
             self.font_arabic = "cairo".to_string();
         }
+        self.autosave_seconds = self.autosave_seconds.min(3600);
         if self.font_latin.trim().is_empty() {
             self.font_latin = Self::default().font_latin;
         }
@@ -476,5 +482,32 @@ mod tests {
             let decoded: Theme = ron::from_str(&encoded).expect("deserialize theme");
             assert_eq!(decoded, theme);
         }
+    }
+
+    #[test]
+    fn autosave_defaults_to_off_and_round_trips() {
+        assert_eq!(Settings::default().autosave_seconds, 0);
+
+        let directory = unique_directory("autosave");
+        fs::create_dir_all(&directory).expect("create directory");
+        let store = SettingsStore::in_directory(&directory);
+        let settings = Settings {
+            autosave_seconds: 30,
+            ..Settings::default()
+        };
+        store.save(&settings).expect("save settings");
+        let loaded = store.load().expect("load settings").expect("settings");
+        assert_eq!(loaded.autosave_seconds, 30);
+        let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn an_autosave_interval_is_clamped() {
+        let clamped = Settings {
+            autosave_seconds: 999_999,
+            ..Settings::default()
+        }
+        .normalized();
+        assert_eq!(clamped.autosave_seconds, 3600);
     }
 }

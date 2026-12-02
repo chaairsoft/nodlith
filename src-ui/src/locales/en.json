@@ -196,5 +196,19 @@
   "noteMissingTitle": "This note was deleted on disk.",
   "noteMissingHint": "Saving recreates it; closing discards the buffer.",
   "keepEditing": "Keep editing",
-  "closeTab": "Close tab"
+  "closeTab": "Close tab",
+  "exportVault": "Export vault…",
+  "importVault": "Import vault…",
+  "exportDone": "Exported {count} files.",
+  "importDone": "Imported {count} files into {path}.",
+  "autosave": "Autosave",
+  "autosaveOff": "Off",
+  "autosaveHint": "Saves dirty notes on a timer. Unsaved edits are also kept for recovery after a crash.",
+  "recoveryTitle": "Unsaved changes were found",
+  "recoveryHint": "{count} notes from the previous session were not saved.",
+  "recoveryRestore": "Restore them",
+  "recoveryDiscard": "Discard",
+  "recoveryRestored": "Restored {count} notes.",
+  "recoveryDiscarded": "Unsaved changes were discarded.",
+  "autosaveConflict": "Autosave could not save a note that changed on disk."
 }

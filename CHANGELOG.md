@@ -6,6 +6,27 @@ in-app update dialog displays.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-02
+
+### Added
+
+- Export a vault to a ZIP and import it into a new or empty folder. The archive
+  carries notes, attachments, and empty folders plus a manifest that marks it as
+  a Nodlith export. Import extracts into a staging directory and refuses entries
+  that could escape the destination, symlinks, missing manifests, and archives
+  above 20k files or 2 GiB.
+- Autosave on an optional interval (Settings → Data), and a per-vault recovery
+  file that offers unsaved edits after a crash. Restoring keeps them as drafts;
+  discarding removes the file.
+
+### Changed
+
+- A save conflict now surfaces even when autosave triggers it: the note is
+  marked as changed on disk, and autosave pauses for it until resolved.
+- The scanner, the watcher, and export share one ignore rule. `target` is
+  ignored only beside a `Cargo.toml`, so a notes folder called `target` stays
+  visible.
+
 ## [0.1.3] - 2026-11-29
 
 ### Added
