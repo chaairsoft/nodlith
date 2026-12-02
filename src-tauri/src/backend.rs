@@ -12,6 +12,12 @@ use nodlith_storage::watcher::{VaultEvent, VaultWatcher};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+/// The host platform, so the interface can match the native window chrome.
+#[tauri::command]
+pub fn desktop_platform() -> &'static str {
+    std::env::consts::OS
+}
+
 #[tauri::command]
 pub fn default_vault(app: AppHandle) -> Result<Option<String>, RuntimeError> {
     let stored = settings_store(&app)?.load().ok().flatten();
