@@ -6,6 +6,21 @@ in-app update dialog displays.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
+### Added
+
+- macOS builds for Apple Silicon and Intel, shipped as a `.dmg` and updated
+  through the same signed manifest as Linux and Windows.
+- A native macOS menu with About, Settings (`Cmd+,`), the standard Edit roles,
+  Window controls, and Quit that saves or asks about unsaved notes first.
+- The macOS window uses the system traffic lights over the title bar; the custom
+  window buttons are hidden there.
+
+### Changed
+
+- Settings opens with `Cmd+,`, and `Cmd+W` closes the active tab.
+
 ## [0.2.0] - 2026-12-02
 
 ### Added
