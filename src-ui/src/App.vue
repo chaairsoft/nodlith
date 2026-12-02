@@ -75,6 +75,8 @@ import type {
   AppView,
   FontOption,
   SearchHit,
+  Recovery,
+  RecoveryEntry,
   SearchMode,
   Session,
   TagGroup,
@@ -109,6 +111,7 @@ type Modal =
   | "reset-settings"
   | "updates-welcome"
   | "update-available"
+  | "recovery"
   | null;
 
 
@@ -246,6 +249,11 @@ let unlistenClose: (() => void) | null = null;
 let searchTimer: number | undefined;
 let sessionTimer: number | undefined;
 let vaultRefreshTimer: number | undefined;
+let autosaveTimer: number | undefined;
+let recoveryTimer: number | undefined;
+let recoveryChecked = false;
+let recoverySuppressed = false;
+let autosaveNotified = false;
 let unlistenVault: (() => void) | null = null;
 let sessionRestoring = false;
 
@@ -357,6 +365,8 @@ const updateBackground = ref(false);
 const externalConflicts = ref<Set<string>>(new Set());
 const missingTabs = ref<Set<string>>(new Set());
 const dataBusy = ref(false);
+const recoveryPrompt = ref<Recovery | null>(null);
+const autosaveBlocked = new Set<string>();
 const updateProgress = ref(0);
 let autoCheckTimer: number | undefined;
 let settingsTimer: number | undefined;
@@ -780,6 +790,7 @@ function reloadActiveFromDisk() {
   const note = active.value;
   if (!note) return;
   externalConflicts.value = markTab(externalConflicts.value, note.path, false);
+  autosaveBlocked.delete(note.path);
   void reloadTabFromDisk(note);
 }
 
@@ -789,6 +800,7 @@ async function keepMyVersion() {
   const saved = await save(true);
   if (saved) {
     externalConflicts.value = markTab(externalConflicts.value, note.path, false);
+    autosaveBlocked.delete(note.path);
   }
 }
 
@@ -841,6 +853,159 @@ async function importVaultArchive() {
   } finally {
     dataBusy.value = false;
   }
+}
+
+function dirtyRecoveryEntries(): RecoveryEntry[] {
+  const entries: RecoveryEntry[] = [];
+  for (const path of Object.keys(buffers)) {
+    const buffer = buffers[path];
+    if (buffer.content === buffer.saved || buffer.readOnly) continue;
+    const note =
+      tabs.value.find((tab) => tab.path === path) ??
+      notes.value.find((item) => item.path === path);
+    if (!note) continue;
+    entries.push({
+      path: note.relative,
+      content: buffer.content,
+      modifiedMillis: buffer.modifiedMillis,
+    });
+    if (entries.length >= 32) break;
+  }
+  return entries;
+}
+
+async function saveRecoveryNow() {
+  if (!isTauriRuntime() || !vault.value || recoveryPrompt.value) return;
+  const entries = dirtyRecoveryEntries();
+  try {
+    if (entries.length === 0) {
+      await api.clearRecovery();
+    } else {
+      await api.writeRecovery({
+        version: 1,
+        savedAt: Math.floor(Date.now() / 1000),
+        entries,
+      });
+    }
+  } catch {
+    // Recovery is best effort; never interrupt editing for it.
+  }
+}
+
+function scheduleRecoverySave() {
+  if (!isTauriRuntime() || !vault.value || !recoveryChecked) return;
+  if (recoveryTimer) window.clearTimeout(recoveryTimer);
+  recoveryTimer = window.setTimeout(() => {
+    recoveryTimer = undefined;
+    void saveRecoveryNow();
+  }, 1500);
+}
+
+async function autosaveDirtyBuffers() {
+  if (!vault.value) return;
+  for (const path of Object.keys(buffers)) {
+    const buffer = buffers[path];
+    if (buffer.content === buffer.saved || buffer.readOnly || autosaveBlocked.has(path)) {
+      continue;
+    }
+    try {
+      await saveBuffer(path);
+      autosaveBlocked.delete(path);
+    } catch (error) {
+      autosaveBlocked.add(path);
+      const err = error as AppError;
+      if (err?.kind === "writeConflict") {
+        externalConflicts.value = markTab(externalConflicts.value, path, true);
+      }
+      if (!autosaveNotified) {
+        autosaveNotified = true;
+        setNotice(t("autosaveConflict"), "warning");
+      }
+    }
+  }
+  await saveRecoveryNow();
+}
+
+function restartAutosave() {
+  if (autosaveTimer) {
+    window.clearInterval(autosaveTimer);
+    autosaveTimer = undefined;
+  }
+  if (!isTauriRuntime() || !vault.value || autosaveSeconds.value <= 0) return;
+  autosaveTimer = window.setInterval(() => {
+    void autosaveDirtyBuffers();
+  }, autosaveSeconds.value * 1000);
+}
+
+/** Offer unsaved edits from the previous session, if any still differ. */
+async function checkRecovery() {
+  recoveryChecked = false;
+  let recovery: Recovery | null = null;
+  try {
+    recovery = await api.readRecovery();
+  } catch {
+    recoveryChecked = true;
+    return;
+  }
+
+  const differing: RecoveryEntry[] = [];
+  for (const entry of recovery?.entries ?? []) {
+    const note = notes.value.find((item) => item.relative === entry.path);
+    if (!note) continue;
+    try {
+      const disk = await api.readNote(note.path);
+      if (disk.content !== entry.content) differing.push(entry);
+    } catch {
+      // The note vanished; its recovery entry is not useful.
+    }
+  }
+
+  if (differing.length === 0) {
+    if (recovery) {
+      try {
+        await api.clearRecovery();
+      } catch {
+        // ignore
+      }
+    }
+    recoveryChecked = true;
+    return;
+  }
+
+  recoveryPrompt.value = { ...recovery!, entries: differing };
+  modal.value = "recovery";
+  recoveryChecked = true;
+}
+
+async function restoreRecovery() {
+  const recovery = recoveryPrompt.value;
+  modal.value = null;
+  recoveryPrompt.value = null;
+  if (!recovery) return;
+
+  for (const entry of recovery.entries) {
+    const note = notes.value.find((item) => item.relative === entry.path);
+    if (!note) continue;
+    await openNote(note);
+    const buffer = buffers[note.path];
+    if (!buffer) continue;
+    buffer.content = entry.content;
+    if (active.value?.path === note.path) content.value = entry.content;
+  }
+
+  setNotice(tFormat("recoveryRestored", { count: recovery.entries.length }), "success");
+  scheduleRecoverySave();
+}
+
+async function discardRecovery() {
+  modal.value = null;
+  recoveryPrompt.value = null;
+  try {
+    await api.clearRecovery();
+  } catch {
+    // ignore
+  }
+  setNotice(t("recoveryDiscarded"), "warning");
 }
 
 function requestResetSettings() {
@@ -1006,6 +1171,10 @@ async function loadVault(path?: string) {
         await openNote(summary.notes[0]);
       }
     }
+    recoverySuppressed = false;
+    autosaveNotified = false;
+    await checkRecovery();
+    restartAutosave();
   } catch (error) {
     vaultError.value = errorMessage(error);
     setNotice(vaultError.value, "error");
@@ -1232,26 +1401,30 @@ watch(content, (value) => {
   }
 });
 
-async function save(force = false): Promise<boolean> {
-  if (!active.value || readOnly.value) return false;
-  const buffer = buffers[active.value.path];
-  if (!buffer) return false;
-  try {
-    const saved = await api.saveNote(
-      active.value.path,
-      buffer.content,
-      buffer.modifiedMillis,
-      force,
-    );
-    buffer.saved = buffer.content;
-    buffer.modifiedMillis = saved.modifiedMillis;
+async function saveBuffer(path: string, force = false): Promise<boolean> {
+  const buffer = buffers[path];
+  if (!buffer || buffer.readOnly) return false;
+
+  const saved = await api.saveNote(path, buffer.content, buffer.modifiedMillis, force);
+  buffer.saved = buffer.content;
+  buffer.modifiedMillis = saved.modifiedMillis;
+
+  if (active.value?.path === path) {
     savedContent.value = buffer.saved;
     modifiedMillis.value = buffer.modifiedMillis;
     conflict.value = false;
-    if (vault.value) {
-      const note = vault.value.notes.find((item) => item.path === active.value?.path);
-      if (note) note.bytes = saved.bytes;
-    }
+  }
+  if (vault.value) {
+    const note = vault.value.notes.find((item) => item.path === path);
+    if (note) note.bytes = saved.bytes;
+  }
+  return true;
+}
+
+async function save(force = false): Promise<boolean> {
+  if (!active.value || readOnly.value) return false;
+  try {
+    await saveBuffer(active.value.path, force);
     setNotice(t("saved"), "success");
     if (pendingClose.value?.path === active.value.path) {
       const note = pendingClose.value;
@@ -1259,6 +1432,7 @@ async function save(force = false): Promise<boolean> {
       modal.value = null;
       closeTabNow(note);
     }
+    scheduleRecoverySave();
     return true;
   } catch (error) {
     const err = error as AppError;
@@ -1298,6 +1472,7 @@ async function saveAllAndQuit() {
 }
 
 function closeAllNow() {
+  void api.clearRecovery().catch(() => {});
   for (const path of Object.keys(buffers)) delete buffers[path];
   tabs.value = [];
   active.value = null;
@@ -1330,6 +1505,13 @@ async function saveAllAndCloseAll() {
 
 async function closeVaultNow() {
   await saveSessionNow();
+  if (autosaveTimer) {
+    window.clearInterval(autosaveTimer);
+    autosaveTimer = undefined;
+  }
+  recoveryChecked = false;
+  recoveryPrompt.value = null;
+  void api.clearRecovery().catch(() => {});
   try {
     if (isTauriRuntime()) await api.closeVault();
   } catch (error) {
@@ -2254,6 +2436,7 @@ async function quitApplication() {
     settingsTimer = undefined;
   }
   await saveSessionNow();
+  if (!recoverySuppressed) await saveRecoveryNow();
   await saveSettingsNow();
   await invoke("quit_app");
 }
@@ -2359,6 +2542,8 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 function discardAndQuit() {
+  recoverySuppressed = true;
+  void api.clearRecovery().catch(() => {});
   void quitApplication();
 }
 
@@ -2416,6 +2601,9 @@ watch(
   () => scheduleSessionSave(),
   { deep: true },
 );
+
+watch(content, () => scheduleRecoverySave());
+watch(autosaveSeconds, () => restartAutosave());
 
 watch(
   [
@@ -2481,6 +2669,8 @@ onBeforeUnmount(() => {
   unlistenVault?.();
   unlistenClose?.();
   if (vaultRefreshTimer) window.clearTimeout(vaultRefreshTimer);
+  if (autosaveTimer) window.clearInterval(autosaveTimer);
+  if (recoveryTimer) window.clearTimeout(recoveryTimer);
   if (sessionTimer) window.clearTimeout(sessionTimer);
   void saveSessionNow();
   cancelAutoCheck();
@@ -3266,6 +3456,21 @@ watch([search, paletteMode], () => {
             </template>
             <button v-else-if="updateStatus === 'installing'" class="primary-button" disabled>
               {{ t("installAndRestart") }}
+            </button>
+          </div>
+        </template>
+
+        <template v-else-if="modal === 'recovery'">
+          <h2>{{ t("recoveryTitle") }}</h2>
+          <p class="muted">
+            {{ tFormat("recoveryHint", { count: recoveryPrompt?.entries.length ?? 0 }) }}
+          </p>
+          <div class="modal-actions">
+            <button class="ghost-button" @click="discardRecovery">
+              {{ t("recoveryDiscard") }}
+            </button>
+            <button class="primary-button" @click="restoreRecovery">
+              {{ t("recoveryRestore") }}
             </button>
           </div>
         </template>

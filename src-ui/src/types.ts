@@ -187,3 +187,15 @@ export interface ImportSummary {
   bytes: number;
   destination: string;
 }
+
+export interface RecoveryEntry {
+  path: string;
+  content: string;
+  modifiedMillis: number | null;
+}
+
+export interface Recovery {
+  version: number;
+  savedAt: number;
+  entries: RecoveryEntry[];
+}
