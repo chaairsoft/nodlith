@@ -349,7 +349,7 @@ const noteFontFamily = computed(
 );
 
 const settingsLoaded = ref(false);
-const appVersion = ref("0.1.3");
+const appVersion = ref("0.2.0");
 const updaterSupported = ref(false);
 const updateMode = ref<UpdateMode>("off");
 const autosaveSeconds = ref(0);
