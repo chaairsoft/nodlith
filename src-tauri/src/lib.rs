@@ -41,6 +41,8 @@ pub fn run() {
             backend::updater_ready,
             backend::read_session,
             backend::write_session,
+            backend::export_vault,
+            backend::import_vault,
             updater::check_update,
             updater::download_update,
             updater::install_downloaded,

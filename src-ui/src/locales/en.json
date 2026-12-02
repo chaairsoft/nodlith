@@ -196,5 +196,9 @@
   "noteMissingTitle": "This note was deleted on disk.",
   "noteMissingHint": "Saving recreates it; closing discards the buffer.",
   "keepEditing": "Keep editing",
-  "closeTab": "Close tab"
+  "closeTab": "Close tab",
+  "exportVault": "Export vault…",
+  "importVault": "Import vault…",
+  "exportDone": "Exported {count} files.",
+  "importDone": "Imported {count} files into {path}."
 }

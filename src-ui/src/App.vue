@@ -31,7 +31,7 @@ import SquareX from "lucide-vue-next/dist/esm/icons/square-x";
 import Search from "lucide-vue-next/dist/esm/icons/search";
 import Sun from "lucide-vue-next/dist/esm/icons/sun";
 import X from "lucide-vue-next/dist/esm/icons/x";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -355,6 +355,7 @@ const updateDownloading = ref(false);
 const updateBackground = ref(false);
 const externalConflicts = ref<Set<string>>(new Set());
 const missingTabs = ref<Set<string>>(new Set());
+const dataBusy = ref(false);
 const updateProgress = ref(0);
 let autoCheckTimer: number | undefined;
 let settingsTimer: number | undefined;
@@ -787,6 +788,51 @@ function keepEditingMissing() {
   const note = active.value;
   if (!note) return;
   missingTabs.value = markTab(missingTabs.value, note.path, false);
+}
+
+async function exportVaultArchive() {
+  if (!vault.value || dataBusy.value) return;
+  const stamp = new Date().toISOString().slice(0, 10);
+  const destination = await saveDialog({
+    defaultPath: `${vault.value.name}-${stamp}.zip`,
+    filters: [{ name: "ZIP", extensions: ["zip"] }],
+  });
+  if (typeof destination !== "string") return;
+
+  dataBusy.value = true;
+  try {
+    const summary = await api.exportVault(destination);
+    setNotice(tFormat("exportDone", { count: summary.files }), "success");
+  } catch (error) {
+    setNotice(errorMessage(error), "error");
+  } finally {
+    dataBusy.value = false;
+  }
+}
+
+async function importVaultArchive() {
+  if (dataBusy.value) return;
+  const archive = await openDialog({
+    multiple: false,
+    filters: [{ name: "ZIP", extensions: ["zip"] }],
+  });
+  if (typeof archive !== "string") return;
+
+  const destination = await openDialog({ directory: true, multiple: false });
+  if (typeof destination !== "string") return;
+
+  dataBusy.value = true;
+  try {
+    const summary = await api.importVault(archive, destination);
+    setNotice(
+      tFormat("importDone", { count: summary.files, path: summary.destination }),
+      "success",
+    );
+  } catch (error) {
+    setNotice(errorMessage(error), "error");
+  } finally {
+    dataBusy.value = false;
+  }
 }
 
 function requestResetSettings() {
@@ -2875,9 +2921,12 @@ watch([search, paletteMode], () => {
           :update-issue="updateIssue"
           :update-detail="updateDetail"
           :update-version="pendingUpdateInfo?.version ?? null"
+          :data-busy="dataBusy"
           @check-updates="checkForUpdates(true)"
           @set-update-mode="setUpdateMode"
           @reset-settings="requestResetSettings"
+          @export-vault="exportVaultArchive"
+          @import-vault="importVaultArchive"
           @clear-cache="clearCache"
         />
       </main>

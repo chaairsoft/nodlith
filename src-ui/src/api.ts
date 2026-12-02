@@ -5,6 +5,8 @@ import type {
   UnresolvedLink,
   NoteMeta,
   SavedNote,
+  ExportSummary,
+  ImportSummary,
   SearchHit,
   Session,
   TagGroup,
@@ -60,6 +62,10 @@ export const api = {
   resetSettings: () => invoke<UiSettings>("reset_settings"),
   updaterReady: () => invoke<boolean>("updater_ready"),
   checkUpdate: () => invoke<UpdateCheck>("check_update"),
+  exportVault: (destination: string) =>
+    invoke<ExportSummary>("export_vault", { destination }),
+  importVault: (archivePath: string, destination: string) =>
+    invoke<ImportSummary>("import_vault", { archivePath, destination }),
   readSession: () => invoke<Session | null>("read_session"),
   writeSession: (session: Session) =>
     invoke<void>("write_session", { session }),

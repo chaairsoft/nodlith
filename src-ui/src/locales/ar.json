@@ -196,5 +196,9 @@
   "noteMissingTitle": "حُذفت هذه الملاحظة من القرص.",
   "noteMissingHint": "الحفظ ينشئها من جديد، والإغلاق يتخلّص من التعديلات.",
   "keepEditing": "متابعة التحرير",
-  "closeTab": "إغلاق التبويب"
+  "closeTab": "إغلاق التبويب",
+  "exportVault": "تصدير المخزن…",
+  "importVault": "استيراد مخزن…",
+  "exportDone": "تم تصدير {count} ملفًا.",
+  "importDone": "تم استيراد {count} ملفًا إلى {path}."
 }

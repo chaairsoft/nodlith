@@ -175,3 +175,14 @@ export interface VaultChange {
   kind: "created" | "modified" | "removed";
   paths: string[];
 }
+
+export interface ExportSummary {
+  files: number;
+  bytes: number;
+}
+
+export interface ImportSummary {
+  files: number;
+  bytes: number;
+  destination: string;
+}

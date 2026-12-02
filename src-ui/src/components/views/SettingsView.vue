@@ -22,6 +22,8 @@ const arabicFontId = defineModel<string>("arabicFontId", { required: true });
 
 const emit = defineEmits<{
   "reset-settings": [];
+  "export-vault": [];
+  "import-vault": [];
   "clear-cache": [];
   "check-updates": [];
   "set-update-mode": [mode: UpdateMode];
@@ -39,6 +41,7 @@ const props = defineProps<{
   updateIssue: UpdateFailureReason | null;
   updateDetail: string;
   updateVersion: string | null;
+  dataBusy: boolean;
 }>();
 
 const t = (key: MessageKey) => translate(language.value, key);
@@ -183,7 +186,13 @@ const arabicStack = computed(
     <h3>{{ t("dataSettings") }}</h3>
     <p class="settings-hint">{{ t("dataSettingsHint") }}</p>
     <div class="settings-actions">
-      <button class="ghost-button" @click="emit('clear-cache')">
+      <button class="ghost-button" :disabled="props.dataBusy" @click="emit('export-vault')">
+        {{ t("exportVault") }}
+      </button>
+      <button class="ghost-button" :disabled="props.dataBusy" @click="emit('import-vault')">
+        {{ t("importVault") }}
+      </button>
+      <button class="ghost-button" :disabled="props.dataBusy" @click="emit('clear-cache')">
         {{ t("clearCache") }}
       </button>
       <button class="ghost-button danger" @click="emit('reset-settings')">
