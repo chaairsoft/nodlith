@@ -32,11 +32,12 @@ jobs:
             arch: ""
           # Apple Silicon. Updater artifacts are renamed per architecture
           # because both macOS bundles are called Nodlith.app.tar.gz.
-          - platform: macos-14
+          - platform: macos-15
             bundles: app,dmg
             artifact: macos-arm64
             arch: aarch64
-          # Intel. macos-13 was retired in December 2025.
+          # Intel. macos-13 was retired in December 2025, and the macOS 14
+          # image followed on 2 November 2026, so both legs use macOS 15.
           - platform: macos-15-intel
             bundles: app,dmg
             artifact: macos-x64
