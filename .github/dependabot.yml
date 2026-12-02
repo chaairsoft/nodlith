@@ -4,6 +4,13 @@
 # entry. Limit pull requests so a quiet week does not flood the queue.
 version: 2
 
+  # Two majors stay pinned on purpose:
+  #
+  # - `typescript` 7 is not supported by `vue-tsc` (the latest release cannot
+  #   resolve its package layout), so `npm run ui:build` fails.
+  # - `@types/node` must match the Node 22 runtime used by the app and CI.
+  #
+  # Revisit both when the toolchain catches up, not every week.
 updates:
   - package-ecosystem: cargo
     directory: "/"
@@ -31,6 +38,11 @@ updates:
     open-pull-requests-limit: 3
     commit-message:
       prefix: "chore(deps)"
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: "/"
