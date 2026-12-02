@@ -25,9 +25,22 @@ jobs:
           - platform: ubuntu-22.04
             bundles: appimage,deb
             artifact: linux
+            arch: ""
           - platform: windows-latest
             bundles: nsis
             artifact: windows
+            arch: ""
+          # Apple Silicon. Updater artifacts are renamed per architecture
+          # because both macOS bundles are called Nodlith.app.tar.gz.
+          - platform: macos-14
+            bundles: app,dmg
+            artifact: macos-arm64
+            arch: aarch64
+          # Intel. macos-13 was retired in December 2025.
+          - platform: macos-15-intel
+            bundles: app,dmg
+            artifact: macos-x64
+            arch: x64
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 90
     steps:
@@ -63,6 +76,35 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci --prefix src-ui
 
+      # Apple signing is optional: the build stays ad-hoc signed until the
+      # repository has a Developer ID certificate. Empty secrets must never be
+      # exported, because the CLI treats an empty identity as a real one.
+      - name: Configure Apple signing
+        if: matrix.arch != ''
+        shell: bash
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          NOTARY_ID: ${{ secrets.APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          NOTARY_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          write_env() {
+            [ -n "$2" ] || return 0
+            {
+              echo "$1<<__NODLITH_SECRET__"
+              printf '%s\n' "$2"
+              echo "__NODLITH_SECRET__"
+            } >> "$GITHUB_ENV"
+          }
+          write_env APPLE_CERTIFICATE "$CERTIFICATE"
+          write_env APPLE_CERTIFICATE_PASSWORD "$CERTIFICATE_PASSWORD"
+          write_env APPLE_SIGNING_IDENTITY "$IDENTITY"
+          write_env APPLE_ID "$NOTARY_ID"
+          write_env APPLE_PASSWORD "$NOTARY_PASSWORD"
+          write_env APPLE_TEAM_ID "$NOTARY_TEAM"
+
       - name: Build signed bundles
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -82,8 +124,19 @@ jobs:
           find src-tauri/target/release/bundle -type f \
             \( -name 'Nodlith_*.deb' -o -name 'Nodlith_*.AppImage' \
                -o -name 'Nodlith_*.exe' -o -name 'Nodlith_*.zip' \
-               -o -name 'Nodlith_*.sig' \) \
+               -o -name 'Nodlith_*.dmg' -o -name 'Nodlith_*.sig' \
+               -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' \) \
             -exec cp {} release-assets/ \;
+          # Tauri names both macOS updater archives Nodlith.app.tar.gz, so the
+          # merged artifact would lose one architecture. Tag them per arch.
+          if [ -f release-assets/Nodlith.app.tar.gz ]; then
+            version="$(python3 -c "import json;print(json.load(open('src-tauri/tauri.conf.json'))['version'])")"
+            for ext in "" ".sig"; do
+              source="release-assets/Nodlith.app.tar.gz${ext}"
+              [ -f "$source" ] || continue
+              mv "$source" "release-assets/Nodlith_${version}_${{ matrix.arch }}.app.tar.gz${ext}"
+            done
+          fi
           ls -lh release-assets
 
       - name: Upload build artifacts
@@ -171,10 +224,14 @@ jobs:
           # Tauri 2 signs the bundles themselves, and the updater picks the
           # entry that matches the installed bundle type: `linux-x86_64-deb`
           # first for a .deb install, then `linux-x86_64` for an AppImage.
+          # macOS updates replace the .app bundle, so they use the .app.tar.gz
+          # archives rather than the .dmg installers.
           expected = {
               "linux-x86_64": "*.AppImage.sig",
               "linux-x86_64-deb": "*.deb.sig",
               "windows-x86_64": "*-setup.exe.sig",
+              "darwin-aarch64": "*_aarch64.app.tar.gz.sig",
+              "darwin-x86_64": "*_x64.app.tar.gz.sig",
           }
 
           for platform, pattern in expected.items():
