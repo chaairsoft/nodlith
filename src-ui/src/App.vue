@@ -7,7 +7,7 @@ import {
   ref,
   watch,
 } from "vue";
-import { listen } from "@tauri-apps/api/event";
+import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import Eye from "lucide-vue-next/dist/esm/icons/eye";
 import FilePlus from "lucide-vue-next/dist/esm/icons/file-plus";
 import Copy from "lucide-vue-next/dist/esm/icons/copy";
@@ -28,7 +28,6 @@ import SquareX from "lucide-vue-next/dist/esm/icons/square-x";
 import Search from "lucide-vue-next/dist/esm/icons/search";
 import Sun from "lucide-vue-next/dist/esm/icons/sun";
 import X from "lucide-vue-next/dist/esm/icons/x";
-import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import MarkdownEditor from "./components/editor/MarkdownEditor.vue";
 import FolderPicker from "./components/explorer/FolderPicker.vue";
 import GraphView from "./components/graph/GraphView.vue";
@@ -60,9 +59,9 @@ import { useSettings } from "./composables/useSettings";
 import { useNotes } from "./composables/useNotes";
 import { useEditor } from "./composables/useEditor";
 import { useExplorer } from "./composables/useExplorer";
-import { buildTree, rootDirectories } from "./lib/tree";
+import { useVault } from "./composables/useVault";
+import { buildTree } from "./lib/tree";
 import { contentQueryReady } from "./lib/search";
-import { externalTabAction } from "./lib/watch";
 import { resolveTheme } from "./lib/theme";
 import { translate, translateFormat, type MessageKey } from "./lib/i18n";
 import type {
@@ -77,7 +76,6 @@ import type {
   Theme,
   UpdateMode,
   ViewMode,
-  VaultChange,
 } from "./types";
 
 type View = AppView;
@@ -191,14 +189,12 @@ const editorRef = ref<InstanceType<typeof MarkdownEditor> | null>(null);
 const previewBody = ref<HTMLElement | null>(null);
 const draggedTabPath = ref<string | null>(null);
 const tabDropTarget = ref<string | null>(null);
-const loading = ref(false);
 const {
   toasts,
   notify: setNotice,
   dismiss: dismissToast,
   dispose: disposeToasts,
 } = useToasts();
-const vaultError = ref("");
 const search = ref("");
 const quickOpen = ref(false);
 const paletteMode = ref<SearchMode>("files");
@@ -207,12 +203,10 @@ const paletteMode = ref<SearchMode>("files");
 const modal = ref<Modal>(null);
 const pendingClose = ref<NoteMeta | null>(null);
 let searchTimer: number | undefined;
-let vaultRefreshTimer: number | undefined;
 let autosaveTimer: number | undefined;
 let recoveryTimer: number | undefined;
 let recoveryChecked = false;
 let autosaveNotified = false;
-let unlistenVault: (() => void) | null = null;
 
 const dirty = computed(() => {
   if (!active.value) return false;
@@ -494,7 +488,7 @@ const { onKeydown } = useShortcuts({
   pendingClose,
   save,
   closeTab,
-  pickVault,
+  pickVault: () => pickVault(),
   openNewNote,
   toggleMode,
   openQuickOpen,
@@ -546,55 +540,50 @@ const {
   vaultRelative,
 });
 
-function markTab(set: Set<string>, path: string, present: boolean): Set<string> {
-  if (present === set.has(path)) return set;
-  const next = new Set(set);
-  if (present) next.add(path);
-  else next.delete(path);
-  return next;
-}
-
-function scheduleVaultRefresh() {
-  if (vaultRefreshTimer) window.clearTimeout(vaultRefreshTimer);
-  vaultRefreshTimer = window.setTimeout(() => {
-    vaultRefreshTimer = undefined;
-    void refreshVault(true);
-  }, 500);
-}
-
-/** React to a change made outside the app. */
-async function onVaultChanged(change: VaultChange) {
-  // Modified notes we already know about do not need a full rescan; only new or
-  // removed paths change the tree. This keeps saving cheap.
-  const known = new Set(notes.value.map((note) => note.relative));
-  if (change.kind !== "modified" || change.paths.some((path) => !known.has(path))) {
-    scheduleVaultRefresh();
-  }
-
-  for (const relative of change.paths) {
-    const tab = tabs.value.find((item) => item.relative === relative);
-    if (!tab) continue;
-    const buffer = buffers[tab.path];
-    if (!buffer) continue;
-
-    const dirty = buffer.content !== buffer.saved;
-    const action = externalTabAction(change.kind, dirty);
-
-    if (action === "missing") {
-      missingTabs.value = markTab(missingTabs.value, tab.path, true);
-      continue;
-    }
-
-    missingTabs.value = markTab(missingTabs.value, tab.path, false);
-    if (action === "conflict") {
-      externalConflicts.value = markTab(externalConflicts.value, tab.path, true);
-      continue;
-    }
-
-    externalConflicts.value = markTab(externalConflicts.value, tab.path, false);
-    await reloadTabFromDisk(tab);
-  }
-}
+const {
+  loading,
+  vaultError,
+  loadVault,
+  pickVault,
+  closeVaultNow,
+  requestCloseVault,
+  saveAllAndCloseVault,
+  startWatching,
+  stopWatching,
+} = useVault({
+  workspace,
+  view,
+  modal,
+  search,
+  pendingClose,
+  recoveryPrompt,
+  recoverySuppressed,
+  graph,
+  selectedGraphNode,
+  searchResults,
+  tagGroups,
+  trashEntries,
+  pendingPurge,
+  newNoteError,
+  dirtyPaths,
+  externalConflicts,
+  missingTabs,
+  isTauri: isTauriRuntime,
+  notify: setNotice,
+  t,
+  errorMessage,
+  restoreSession,
+  saveSessionNow,
+  openNote,
+  refreshVault,
+  reloadTabFromDisk,
+  checkRecovery,
+  restartAutosave,
+  stopAutosave,
+  resetRecoveryCheck,
+  resetAutosaveNotice,
+  saveAllBuffers,
+});
 
 async function exportVaultArchive() {
   if (!vault.value || dataBusy.value) return;
@@ -712,15 +701,35 @@ async function autosaveDirtyBuffers() {
   await saveRecoveryNow();
 }
 
-function restartAutosave() {
+function stopAutosave() {
   if (autosaveTimer) {
     window.clearInterval(autosaveTimer);
     autosaveTimer = undefined;
   }
+}
+
+function restartAutosave() {
+  stopAutosave();
   if (!isTauriRuntime() || !vault.value || autosaveSeconds.value <= 0) return;
   autosaveTimer = window.setInterval(() => {
     void autosaveDirtyBuffers();
   }, autosaveSeconds.value * 1000);
+}
+
+function resetRecoveryCheck() {
+  recoveryChecked = false;
+}
+
+function resetAutosaveNotice() {
+  autosaveNotified = false;
+}
+
+function markTab(set: Set<string>, path: string, present: boolean): Set<string> {
+  if (present === set.has(path)) return set;
+  const next = new Set(set);
+  if (present) next.add(path);
+  else next.delete(path);
+  return next;
 }
 
 /** Offer unsaved edits from the previous session, if any still differ. */
@@ -870,67 +879,6 @@ function errorMessage(error: unknown): string {
   }
 }
 
-async function loadVault(path?: string) {
-  if (!isTauriRuntime()) {
-    // The UI also runs in a plain browser for design work; there is no vault
-    // backend there, so show the empty state instead of an invoke error.
-    loading.value = false;
-    return;
-  }
-  loading.value = true;
-  vaultError.value = "";
-  try {
-    const root = path ?? (await api.defaultVault());
-    if (!root) {
-      loading.value = false;
-      return;
-    }
-    const summary = await api.openVault(root);
-    vault.value = summary;
-    notes.value = summary.notes;
-    expanded.value = new Set(
-      rootDirectories(buildTree(summary.notes, summary.folders)),
-    );
-    if (summary.warnings.length) {
-      setNotice(`${t("warnings")}: ${summary.warnings[0]}`, "warning");
-    }
-    if (tabs.value.length === 0 && !active.value) {
-      const restored = await restoreSession();
-      if (!restored && summary.notes.length > 0) {
-        await openNote(summary.notes[0]);
-      }
-    }
-    recoverySuppressed.value = false;
-    autosaveNotified = false;
-    await checkRecovery();
-    restartAutosave();
-  } catch (error) {
-    vaultError.value = errorMessage(error);
-    setNotice(vaultError.value, "error");
-  } finally {
-    loading.value = false;
-  }
-}
-
-async function pickVault() {
-  try {
-    const selected = await openDialog({ directory: true, multiple: false });
-    if (typeof selected === "string") {
-      await saveSessionNow();
-      externalConflicts.value = new Set();
-      missingTabs.value = new Set();
-      tabs.value = [];
-      active.value = null;
-      for (const path of Object.keys(buffers)) delete buffers[path];
-      backlinks.value = [];
-      unresolved.value = [];
-      await loadVault(selected);
-    }
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
-}
-
 async function saveAllAndQuit() {
   if (await saveAllBuffers()) {
     await quitApplication();
@@ -966,65 +914,6 @@ function requestCloseAll() {
 async function saveAllAndCloseAll() {
   if (await saveAllBuffers()) {
     closeAllNow();
-  }
-}
-
-async function closeVaultNow() {
-  await saveSessionNow();
-  if (autosaveTimer) {
-    window.clearInterval(autosaveTimer);
-    autosaveTimer = undefined;
-  }
-  recoveryChecked = false;
-  recoveryPrompt.value = null;
-  void api.clearRecovery().catch(() => {});
-  try {
-    if (isTauriRuntime()) await api.closeVault();
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
-
-  for (const path of Object.keys(buffers)) delete buffers[path];
-  tabs.value = [];
-  active.value = null;
-  content.value = "";
-  savedContent.value = "";
-  modifiedMillis.value = null;
-  truncated.value = false;
-  readOnly.value = false;
-  conflict.value = false;
-  backlinks.value = [];
-  unresolved.value = [];
-  vault.value = null;
-  notes.value = [];
-  expanded.value = new Set();
-  graph.value = { nodes: [], edges: [] };
-  selectedGraphNode.value = null;
-  search.value = "";
-  searchResults.value = [];
-  tagGroups.value = [];
-  newNoteError.value = "";
-  vaultError.value = "";
-  loading.value = false;
-  pendingClose.value = null;
-  pendingPurge.value = null;
-  trashEntries.value = [];
-  modal.value = null;
-  view.value = "notes";
-}
-
-function requestCloseVault() {
-  if (!vault.value) return;
-  if (dirtyPaths.value.length > 0) {
-    modal.value = "close-vault";
-    return;
-  }
-  void closeVaultNow();
-}
-
-async function saveAllAndCloseVault() {
-  if (await saveAllBuffers()) {
-    await closeVaultNow();
   }
 }
 
@@ -1219,11 +1108,7 @@ onMounted(async () => {
   window.addEventListener("resize", closeExplorerMenu);
   window.addEventListener("blur", onWindowBlur);
   window.addEventListener("focus", onWindowFocus);
-  if (isTauriRuntime()) {
-    unlistenVault = await listen<VaultChange>("vault:changed", (event) => {
-      void onVaultChanged(event.payload);
-    });
-  }
+  await startWatching();
   await attachWindowChrome();
   await nextTick();
   await loadSettings();
@@ -1239,10 +1124,9 @@ onBeforeUnmount(() => {
   window.removeEventListener("resize", closeExplorerMenu);
   window.removeEventListener("blur", onWindowBlur);
   window.removeEventListener("focus", onWindowFocus);
-  unlistenVault?.();
+  stopWatching();
   detachWindowChrome();
-  if (vaultRefreshTimer) window.clearTimeout(vaultRefreshTimer);
-  if (autosaveTimer) window.clearInterval(autosaveTimer);
+  stopAutosave();
   if (recoveryTimer) window.clearTimeout(recoveryTimer);
   cancelSessionSave();
   void saveSessionNow();
