@@ -40,6 +40,12 @@
   white-space: nowrap;
 }
 
+.status-update-ready {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
 .status-update:hover {
   background: var(--accent);
   color: var(--accent-contrast, #fff);

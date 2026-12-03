@@ -50,6 +50,7 @@ import SettingsView from "./components/views/SettingsView.vue";
 import QuickOpenPalette from "./components/overlays/QuickOpenPalette.vue";
 import ToastStack from "./components/overlays/ToastStack.vue";
 import { api } from "./api";
+import { formatBytes } from "./lib/format";
 import { ancestorsOf, buildTree, rootDirectories } from "./lib/tree";
 import type { TreeNode as TreeNodeData } from "./lib/tree";
 import { pushToast, removeToast, toastDuration } from "./lib/toasts";
@@ -371,6 +372,9 @@ const dataBusy = ref(false);
 const recoveryPrompt = ref<Recovery | null>(null);
 const autosaveBlocked = new Set<string>();
 const updateProgress = ref(0);
+const updateDownloadedBytes = ref(0);
+const updateTotalBytes = ref(0);
+const updateBannerDismissed = ref(false);
 let autoCheckTimer: number | undefined;
 let settingsTimer: number | undefined;
 
@@ -616,6 +620,24 @@ const updateBadge = computed(() => {
   return "";
 });
 
+const updateSizeLabel = computed(() => {
+  const bytes = updateTotalBytes.value || updateDownloadedBytes.value;
+  return bytes > 0 ? formatBytes(bytes) : "";
+});
+
+const updateDownloadLabel = computed(() => {
+  if (updateDownloadedBytes.value === 0) return t("preparingDownload");
+  const downloaded = formatBytes(updateDownloadedBytes.value);
+  if (updateTotalBytes.value > 0) {
+    return tFormat("downloadingUpdateBytes", {
+      downloaded,
+      total: formatBytes(updateTotalBytes.value),
+      percent: updateProgress.value,
+    });
+  }
+  return tFormat("downloadingUpdateUnknown", { downloaded });
+});
+
 function openUpdateDialog() {
   if (
     updateStatus.value === "available" ||
@@ -640,6 +662,9 @@ async function startUpdateDownload() {
   updateStatus.value = "downloading";
   updateDownloading.value = true;
   updateProgress.value = 0;
+  updateDownloadedBytes.value = 0;
+  updateTotalBytes.value = 0;
+  updateBannerDismissed.value = false;
 
   let downloaded = 0;
   let total = 0;
@@ -649,22 +674,25 @@ async function startUpdateDownload() {
       downloaded = 0;
       total = event.contentLength ?? 0;
       updateProgress.value = 0;
+      updateDownloadedBytes.value = 0;
+      updateTotalBytes.value = total;
     } else if (event.event === "progress") {
       downloaded += event.chunkLength;
+      updateDownloadedBytes.value = downloaded;
       if (total > 0) {
         updateProgress.value = Math.min(99, Math.round((downloaded / total) * 100));
       }
     } else {
       updateProgress.value = 100;
+      if (total > 0) updateDownloadedBytes.value = total;
     }
   };
 
   try {
     await api.downloadUpdate(channel);
     updateStatus.value = "ready";
-    if (updateBackground.value) {
-      setNotice(t("updateReadyNotice"), "success");
-    } else {
+    updateBannerDismissed.value = false;
+    if (!updateBackground.value) {
       modal.value = "update-available";
     }
   } catch (error) {
@@ -673,6 +701,8 @@ async function startUpdateDownload() {
       updateStatus.value = "idle";
       pendingUpdateInfo.value = null;
       updateBackground.value = false;
+      updateDownloadedBytes.value = 0;
+      updateTotalBytes.value = 0;
       setNotice(t("updateCancelled"), "warning");
       void checkForUpdates(false, false);
       return;
@@ -695,6 +725,11 @@ async function cancelDownload() {
 }
 
 async function installDownloadedUpdate() {
+  // An update relaunches the app, so it must not carry unsaved work away.
+  if (dirtyPaths.value.length > 0 && !(await saveAllBuffers())) return;
+  await saveSessionNow();
+  await saveRecoveryNow();
+  await saveSettingsNow();
   updateStatus.value = "installing";
   try {
     await api.installDownloaded();
@@ -2843,6 +2878,27 @@ watch([search, paletteMode], () => {
       </button>
     </div>
 
+    <div
+      v-if="updateStatus === 'ready' && !updateBannerDismissed"
+      class="update-banner"
+      role="status"
+    >
+      <div class="update-banner-text">
+        <strong>{{ t("updateReadyBannerTitle") }}</strong>
+        <span>
+          {{ tFormat("updateReadyBannerBody", { version: pendingUpdateInfo?.version ?? "" }) }}
+        </span>
+      </div>
+      <div class="update-banner-actions">
+        <button class="ghost-button" @click="updateBannerDismissed = true">
+          {{ t("later") }}
+        </button>
+        <button class="primary-button" @click="installDownloadedUpdate">
+          {{ t("restartNow") }}
+        </button>
+      </div>
+    </div>
+
     <div class="body">
       <AppSidebar
         v-if="sidebarOpen"
@@ -3202,6 +3258,7 @@ watch([search, paletteMode], () => {
       :theme-label="effectiveTheme === 'dark' ? t('dark') : t('light')"
       :version="appVersion"
       :update-label="updateBadge"
+      :update-ready="updateStatus === 'ready'"
       @open-updates="openUpdateDialog"
     />
 
@@ -3474,7 +3531,10 @@ watch([search, paletteMode], () => {
             <span :style="{ width: `${updateProgress}%` }"></span>
           </div>
           <p v-if="updateStatus === 'downloading'" class="muted">
-            {{ tFormat("downloadingUpdate", { percent: updateProgress }) }}
+            {{ updateDownloadLabel }}
+          </p>
+          <p v-else-if="updateStatus === 'ready' && updateSizeLabel" class="muted">
+            {{ tFormat("updateReadySize", { size: updateSizeLabel }) }}
           </p>
           <div class="modal-actions">
             <template v-if="updateStatus === 'available'">
