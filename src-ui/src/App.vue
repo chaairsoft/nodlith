@@ -55,6 +55,7 @@ import { useToasts } from "./composables/useToasts";
 import { useSession } from "./composables/useSession";
 import { useWindowChrome } from "./composables/useWindowChrome";
 import { usePanelResize } from "./composables/usePanelResize";
+import { useSettings } from "./composables/useSettings";
 import { ancestorsOf, buildTree, rootDirectories } from "./lib/tree";
 import type { TreeNode as TreeNodeData } from "./lib/tree";
 import {
@@ -83,7 +84,6 @@ import type {
   TagGroup,
   Theme,
   TrashEntry,
-  UiSettings,
   UpdateMode,
   ViewMode,
   UnresolvedLink,
@@ -344,7 +344,6 @@ const noteFontFamily = computed(
     `${latinStack.value}, ${arabicStack.value}, "Noto Sans Arabic", system-ui, sans-serif`,
 );
 
-const settingsLoaded = ref(false);
 const appVersion = ref("0.4.0");
 const updaterSupported = ref(false);
 const updateMode = ref<UpdateMode>("off");
@@ -371,6 +370,36 @@ const { saveSessionNow, restoreSession, cancelSessionSave } =
     noteModes,
     openNote,
   });
+
+const {
+  applySettings,
+  saveSettingsNow,
+  scheduleSettingsSave,
+  setAutosaveSeconds,
+  loadSettings,
+  flushSettingsTimer,
+  dispose: disposeSettings,
+} = useSettings({
+  isTauri: isTauriRuntime,
+  notify: setNotice,
+  errorMessage,
+  state: {
+    theme,
+    language,
+    latinFontId,
+    arabicFontId,
+    sidebarOpen,
+    sidebarWidth,
+    inspectorOpen,
+    inspectorWidth,
+    lastMode,
+    vault,
+    updateMode,
+    autosaveSeconds,
+    updatePrompted,
+    lastUpdateCheck,
+  },
+});
 
 const {
   updateChecking,
@@ -422,7 +451,6 @@ const {
     modal.value = null;
   },
 });
-let settingsTimer: number | undefined;
 
 const {
   recoverySuppressed,
@@ -444,68 +472,13 @@ const {
   openSettings: () => {
     view.value = "settings";
   },
-  flushSettings: () => {
-    if (settingsTimer) {
-      window.clearTimeout(settingsTimer);
-      settingsTimer = undefined;
-    }
-  },
+  flushSettings: flushSettingsTimer,
   saveSession: saveSessionNow,
   saveRecovery: saveRecoveryNow,
   saveSettings: saveSettingsNow,
 });
 
 const { beginResize } = usePanelResize({ sidebarWidth, inspectorWidth, dir });
-
-function currentSettings(): UiSettings {
-  return {
-    version: 4,
-    theme: theme.value,
-    language: language.value,
-    fontLatin: latinFontId.value,
-    fontArabic: arabicFontId.value,
-    sidebarOpen: sidebarOpen.value,
-    sidebarWidth: sidebarWidth.value,
-    inspectorOpen: inspectorOpen.value,
-    inspectorWidth: inspectorWidth.value,
-    viewMode: lastMode.value,
-    lastVault: vault.value?.root ?? null,
-    updateMode: updateMode.value,
-    autosaveSeconds: autosaveSeconds.value,
-    updatePrompted: updatePrompted.value,
-    lastUpdateCheck: lastUpdateCheck.value,
-  };
-}
-
-function applySettings(settings: UiSettings) {
-  theme.value = settings.theme;
-  language.value = settings.language;
-  latinFontId.value = settings.fontLatin;
-  arabicFontId.value = settings.fontArabic;
-  sidebarOpen.value = settings.sidebarOpen;
-  sidebarWidth.value = settings.sidebarWidth;
-  inspectorOpen.value = settings.inspectorOpen;
-  inspectorWidth.value = settings.inspectorWidth;
-  lastMode.value = settings.viewMode === "preview" ? "preview" : "edit";
-  updateMode.value = settings.updateMode;
-  autosaveSeconds.value = settings.autosaveSeconds ?? 0;
-  updatePrompted.value = settings.updatePrompted;
-  lastUpdateCheck.value = settings.lastUpdateCheck;
-}
-
-async function saveSettingsNow() {
-  if (!isTauriRuntime()) return;
-  try {
-    await api.writeSettings(currentSettings());
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
-}
-
-function setAutosaveSeconds(seconds: number) {
-  autosaveSeconds.value = Math.max(0, Math.min(3600, Math.round(seconds)));
-  scheduleSettingsSave();
-}
 
 function markTab(set: Set<string>, path: string, present: boolean): Set<string> {
   if (present === set.has(path)) return set;
@@ -853,36 +826,6 @@ async function clearCache() {
     }
   }
   setNotice(t("cacheCleared"), "success");
-}
-
-function scheduleSettingsSave() {
-  if (!settingsLoaded.value || !isTauriRuntime()) return;
-  if (settingsTimer) window.clearTimeout(settingsTimer);
-  settingsTimer = window.setTimeout(() => {
-    settingsTimer = undefined;
-    void saveSettingsNow();
-  }, 300);
-}
-
-async function loadSettings() {
-  if (!isTauriRuntime()) {
-    settingsLoaded.value = true;
-    return;
-  }
-  try {
-    const stored = await api.readSettings();
-    if (stored) {
-      applySettings(stored);
-    } else {
-      // First Tauri launch: write the values restored from localStorage so the
-      // Rust-side file becomes the source of truth from now on.
-      await saveSettingsNow();
-    }
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  } finally {
-    settingsLoaded.value = true;
-  }
 }
 
 function errorMessage(error: unknown): string {
@@ -2317,29 +2260,6 @@ watch(lastMode, (value) => {
 watch(content, () => scheduleRecoverySave());
 watch(autosaveSeconds, () => restartAutosave());
 
-watch(
-  [
-    theme,
-    language,
-    latinFontId,
-    arabicFontId,
-    sidebarOpen,
-    inspectorOpen,
-    sidebarWidth,
-    inspectorWidth,
-    lastMode,
-    vault,
-    updateMode,
-    updatePrompted,
-    lastUpdateCheck,
-  ],
-  () => {
-    scheduleSettingsSave();
-  },
-);
-
-
-
 function onSystemThemeChange(event: MediaQueryListEvent) {
   systemDark.value = event.matches;
 }
@@ -2382,11 +2302,7 @@ onBeforeUnmount(() => {
   void saveSessionNow();
   cancelAutoCheck();
   if (searchTimer) window.clearTimeout(searchTimer);
-  if (settingsTimer) {
-    window.clearTimeout(settingsTimer);
-    settingsTimer = undefined;
-    void saveSettingsNow();
-  }
+  disposeSettings();
   disposeToasts();
   releaseMediaUrls();
 });
