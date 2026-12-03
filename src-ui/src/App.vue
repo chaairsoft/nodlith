@@ -58,6 +58,7 @@ import { useShortcuts } from "./composables/useShortcuts";
 import { useViews } from "./composables/useViews";
 import { createWorkspace, type Workspace } from "./workspace";
 import { useSettings } from "./composables/useSettings";
+import { useNotes } from "./composables/useNotes";
 import { ancestorsOf, buildTree, rootDirectories } from "./lib/tree";
 import type { TreeNode as TreeNodeData } from "./lib/tree";
 import {
@@ -282,6 +283,25 @@ const missingTabs = ref<Set<string>>(new Set());
 const dataBusy = ref(false);
 const recoveryPrompt = ref<Recovery | null>(null);
 const autosaveBlocked = new Set<string>();
+
+const {
+  saveBuffer,
+  save,
+  saveAllBuffers,
+  closeTab,
+  savePendingClose,
+  discardAndClose,
+} = useNotes({
+  workspace,
+  pendingClose,
+  modal,
+  dirtyPaths,
+  notify: setNotice,
+  t,
+  errorMessage,
+  scheduleRecoverySave,
+  openNote,
+});
 
 const { saveSessionNow, restoreSession, cancelSessionSave } =
   useSession({
@@ -1109,70 +1129,6 @@ watch(content, (value) => {
   }
 });
 
-async function saveBuffer(path: string, force = false): Promise<boolean> {
-  const buffer = buffers[path];
-  if (!buffer || buffer.readOnly) return false;
-
-  const saved = await api.saveNote(path, buffer.content, buffer.modifiedMillis, force);
-  buffer.saved = buffer.content;
-  buffer.modifiedMillis = saved.modifiedMillis;
-
-  if (active.value?.path === path) {
-    savedContent.value = buffer.saved;
-    modifiedMillis.value = buffer.modifiedMillis;
-    conflict.value = false;
-  }
-  if (vault.value) {
-    const note = vault.value.notes.find((item) => item.path === path);
-    if (note) note.bytes = saved.bytes;
-  }
-  return true;
-}
-
-async function save(force = false): Promise<boolean> {
-  if (!active.value || readOnly.value) return false;
-  try {
-    await saveBuffer(active.value.path, force);
-    setNotice(t("saved"), "success");
-    if (pendingClose.value?.path === active.value.path) {
-      const note = pendingClose.value;
-      pendingClose.value = null;
-      modal.value = null;
-      closeTabNow(note);
-    }
-    scheduleRecoverySave();
-    return true;
-  } catch (error) {
-    const err = error as AppError;
-    if (err?.kind === "writeConflict") {
-      conflict.value = true;
-    }
-    setNotice(errorMessage(error), "error");
-    return false;
-  }
-}
-
-async function saveAllBuffers(): Promise<boolean> {
-  for (const path of dirtyPaths.value) {
-    const buffer = buffers[path];
-    if (!buffer) continue;
-    try {
-      const saved = await api.saveNote(
-        path,
-        buffer.content,
-        buffer.modifiedMillis,
-        false,
-      );
-      buffer.saved = buffer.content;
-      buffer.modifiedMillis = saved.modifiedMillis;
-    } catch (error) {
-      setNotice(errorMessage(error), "error");
-      return false;
-    }
-  }
-  return true;
-}
-
 async function saveAllAndQuit() {
   if (await saveAllBuffers()) {
     await quitApplication();
@@ -1270,18 +1226,6 @@ async function saveAllAndCloseVault() {
   }
 }
 
-function closeTabNow(note: NoteMeta) {
-  delete buffers[note.path];
-  tabs.value = tabs.value.filter((tab) => tab.path !== note.path);
-  if (active.value?.path === note.path) {
-    active.value = null;
-    content.value = "";
-    savedContent.value = "";
-    const next = tabs.value[tabs.value.length - 1];
-    if (next) void openNote(next);
-  }
-}
-
 async function createNote() {
   const name = newNoteName.value.trim();
   if (!name) return;
@@ -1325,45 +1269,6 @@ async function createFolder() {
   } catch (error) {
     newFolderError.value = errorMessage(error);
   }
-}
-
-function closeTab(note: NoteMeta) {
-  const buffer = buffers[note.path];
-  if (buffer && buffer.content !== buffer.saved) {
-    pendingClose.value = note;
-    modal.value = "unsaved";
-    return;
-  }
-  closeTabNow(note);
-}
-
-async function savePendingClose() {
-  const note = pendingClose.value;
-  const buffer = note ? buffers[note.path] : null;
-  if (!note || !buffer) return;
-  try {
-    const saved = await api.saveNote(
-      note.path,
-      buffer.content,
-      buffer.modifiedMillis,
-      false,
-    );
-    buffer.saved = buffer.content;
-    buffer.modifiedMillis = saved.modifiedMillis;
-    closeTabNow(note);
-    pendingClose.value = null;
-    modal.value = null;
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
-}
-
-function discardAndClose() {
-  if (pendingClose.value) {
-    closeTabNow(pendingClose.value);
-    pendingClose.value = null;
-  }
-  modal.value = null;
 }
 
 function toggleLanguage() {
