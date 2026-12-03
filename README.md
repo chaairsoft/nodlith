@@ -118,24 +118,53 @@
 
 ## Install
 
-Build locally, or use the Releases page once artifacts are published:
+Download the latest files from the
+[Releases page](https://github.com/chaairsoft/nodlith/releases/latest) and pick
+the line that matches your system. Replace `<version>` with the release number,
+for example `0.3.0`.
 
-```bash
-# Linux (Debian/Ubuntu)
-sudo apt install ./Nodlith_0.3.0_amd64.deb
+| System | File | How to install |
+| --- | --- | --- |
+| Linux, Debian/Ubuntu | `Nodlith_<version>_amd64.deb` | `sudo apt install ./Nodlith_<version>_amd64.deb` |
+| Linux, any distribution | `Nodlith_<version>_amd64.AppImage` | `chmod +x` it, then run it |
+| Windows 10/11, 64-bit | `Nodlith_<version>_x64-setup.exe` | Run the installer |
+| macOS, Apple Silicon | `Nodlith_<version>_aarch64.dmg` | Open it, drag Nodlith to Applications |
+| macOS, Intel | `Nodlith_<version>_x64.dmg` | Open it, drag Nodlith to Applications |
 
-# Windows
-Nodlith_0.3.0_x64-setup.exe
+Not sure which Mac you have? Apple menu → About This Mac → **Chip** (Apple M…)
+or **Processor** (Intel).
 
-# macOS (Apple Silicon or Intel)
-Nodlith_0.3.0_aarch64.dmg
-Nodlith_0.3.0_x64.dmg
-```
+### Which release file is which
+
+Only the files in the table above are meant to be downloaded by hand. The rest
+of the release belongs to the updater.
+
+| File | Who uses it |
+| --- | --- |
+| `.dmg`, `.deb`, `.AppImage`, `-setup.exe` | First install |
+| `.app.tar.gz` | The macOS updater; it replaces the installed app with this archive |
+| `.sig` | The updater; a minisign signature checked before anything is installed |
+| `latest.json` | The updater; the manifest that lists the current version and files |
+
+A `.sig` or `.app.tar.gz` is not an installer. Downloading one by hand does
+nothing; they are published so an installed copy can update itself.
+
+### First launch
 
 > Installers are not code-signed. Windows may show a SmartScreen warning, and
-> macOS may say it cannot check the app for malicious software. To open it,
-> right-click the app and choose Open, or allow it in System Settings → Privacy
-> & Security.
+> macOS may say it cannot check the app for malicious software. To open it on
+> macOS, right-click the app and choose Open, or allow it in System Settings →
+> Privacy & Security.
+
+### Updates
+
+- AppImage: replaces itself in place after a verified download.
+- `.deb`: asks for the administrator password before installing the new package.
+- Windows: the NSIS installer runs in place.
+- macOS: the updater verifies the `.app.tar.gz`, replaces the app, and relaunches.
+
+An installed copy downloads exactly one file per update, chosen by platform and
+architecture. It never downloads the whole release.
 
 The AppImage needs `glibc` 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+)
 and `libfuse2`. Without FUSE, run it with `--appimage-extract-and-run`. The
