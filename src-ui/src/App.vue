@@ -59,9 +59,8 @@ import { createWorkspace, type Workspace } from "./workspace";
 import { useSettings } from "./composables/useSettings";
 import { useNotes } from "./composables/useNotes";
 import { useEditor } from "./composables/useEditor";
-import { ancestorsOf, buildTree, rootDirectories } from "./lib/tree";
-import type { TreeNode as TreeNodeData } from "./lib/tree";
-import { normalizeRelative } from "./lib/links";
+import { useExplorer } from "./composables/useExplorer";
+import { buildTree, rootDirectories } from "./lib/tree";
 import { contentQueryReady } from "./lib/search";
 import { externalTabAction } from "./lib/watch";
 import { resolveTheme } from "./lib/theme";
@@ -203,18 +202,6 @@ const vaultError = ref("");
 const search = ref("");
 const quickOpen = ref(false);
 const paletteMode = ref<SearchMode>("files");
-const newNoteName = ref("");
-const newNoteError = ref("");
-const newNoteFolderText = ref("");
-const explorerMenu = ref<{ node: TreeNodeData; x: number; y: number } | null>(null);
-const pendingDelete = ref<TreeNodeData | null>(null);
-const refreshing = ref(false);
-const newFolderParentText = ref("");
-const newFolderName = ref("");
-const newFolderError = ref("");
-const pendingRename = ref<TreeNodeData | null>(null);
-const renameName = ref("");
-const renameError = ref("");
 
 
 const modal = ref<Modal>(null);
@@ -269,6 +256,60 @@ const lastUpdateCheck = ref<number | null>(null);
 const whatsNew = ref<{ version: string; notes: string } | null>(null);
 const dataBusy = ref(false);
 const recoveryPrompt = ref<Recovery | null>(null);
+
+const {
+  explorerMenu,
+  pendingDelete,
+  refreshing,
+  newNoteName,
+  newNoteError,
+  newNoteFolderText,
+  newFolderParentText,
+  newFolderName,
+  newFolderError,
+  pendingRename,
+  renameName,
+  renameError,
+  newNoteFolderResolution,
+  newFolderParentResolution,
+  contextMenuStyle,
+  pendingDeleteDirty,
+  pendingDeleteNoteCount,
+  absoluteVaultPath,
+  vaultRelative,
+  openNewNote,
+  openNewFolder,
+  createNote,
+  createFolder,
+  openExplorerMenu,
+  closeExplorerMenu,
+  moveNodeOn,
+  moveNodeToRoot,
+  menuNewNote,
+  menuNewFolder,
+  menuOpenLocation,
+  menuCopyPath,
+  menuDelete,
+  menuRename,
+  refreshVault,
+  confirmDelete,
+  confirmRename,
+  revealActiveNote,
+  collapseAllFolders,
+  toggleDir,
+} = useExplorer({
+  workspace,
+  view,
+  modal,
+  dirtyAny,
+  notify: setNotice,
+  t,
+  tFormat,
+  errorMessage,
+  openNote: (note) => openNote(note),
+  saveAllBuffers: () => saveAllBuffers(),
+  loadTrash: () => loadTrash(),
+});
 
 const {
   html,
@@ -987,238 +1028,12 @@ async function saveAllAndCloseVault() {
   }
 }
 
-async function createNote() {
-  const name = newNoteName.value.trim();
-  if (!name) return;
-  const folder = resolveFolderInput(newNoteFolderText.value);
-  if (folder.error || !folder.absolute) {
-    newNoteError.value = folder.error ?? t("folderMissing");
-    return;
-  }
-  try {
-    const saved = await api.createNote(name, folder.absolute);
-    modal.value = null;
-    newNoteName.value = "";
-    newNoteError.value = "";
-    newNoteFolderText.value = "";
-    await refreshVault();
-    expandTo(folder.relative);
-    const note = notes.value.find((item) => item.path === saved.path);
-    if (note) await openNote(note);
-  } catch (error) {
-    newNoteError.value = errorMessage(error);
-  }
-}
-
-async function createFolder() {
-  const name = newFolderName.value.trim();
-  if (!name) return;
-  const parent = resolveFolderInput(newFolderParentText.value);
-  if (parent.error || !parent.absolute) {
-    newFolderError.value = parent.error ?? t("folderMissing");
-    return;
-  }
-  try {
-    const created = await api.createFolder(parent.absolute, name);
-    modal.value = null;
-    newFolderName.value = "";
-    newFolderError.value = "";
-    newFolderParentText.value = "";
-    await refreshVault();
-    expandTo(vaultRelative(created));
-    setNotice(t("folderCreated"), "success");
-  } catch (error) {
-    newFolderError.value = errorMessage(error);
-  }
-}
-
 function toggleLanguage() {
   language.value = language.value === "ar" ? "en" : "ar";
 }
 
 function toggleTheme() {
   theme.value = effectiveTheme.value === "dark" ? "light" : "dark";
-}
-
-function relativeParent(relative: string): string {
-  const slash = relative.lastIndexOf("/");
-  return slash === -1 ? "" : relative.slice(0, slash);
-}
-
-function defaultFolderText(): string {
-  return active.value ? relativeParent(active.value.relative) : "";
-}
-
-function folderInputToRelative(value: string): string {
-  const trimmed = value.trim();
-  if (!trimmed) return "";
-  if (vault.value && trimmed.startsWith(vault.value.root)) {
-    return normalizeRelative(vaultRelative(trimmed));
-  }
-  return normalizeRelative(trimmed);
-}
-
-function folderText(value: string | null): string {
-  return value ? folderInputToRelative(value) : defaultFolderText();
-}
-
-interface FolderResolution {
-  relative: string;
-  absolute: string | null;
-  error: string | null;
-}
-
-function resolveFolderInput(value: string): FolderResolution {
-  if (!vault.value) {
-    return { relative: "", absolute: null, error: t("noVault") };
-  }
-  const relative = folderInputToRelative(value);
-  if (!relative) {
-    return { relative: "", absolute: vault.value.root, error: null };
-  }
-  const match = vault.value.folders.find(
-    (folder) => folder.toLowerCase() === relative.toLowerCase(),
-  );
-  if (!match) {
-    return { relative, absolute: null, error: t("folderMissing") };
-  }
-  return { relative: match, absolute: absoluteVaultPath(match), error: null };
-}
-
-function expandTo(relative: string) {
-  if (!relative) return;
-  const next = new Set(expanded.value);
-  const parts = relative.split("/");
-  for (let index = 1; index <= parts.length; index += 1) {
-    next.add(parts.slice(0, index).join("/"));
-  }
-  expanded.value = next;
-}
-
-function openNewNoteIn(folder: string | null) {
-  newNoteName.value = "";
-  newNoteError.value = "";
-  newNoteFolderText.value = folderText(folder);
-  modal.value = "new-note";
-}
-
-function openNewNote() {
-  openNewNoteIn(null);
-}
-
-function openNewFolder(parent: string | null) {
-  newFolderParentText.value = folderText(parent);
-  newFolderName.value = "";
-  newFolderError.value = "";
-  modal.value = "new-folder";
-}
-
-function absoluteVaultPath(relative: string): string {
-  if (!vault.value || !relative) return relative;
-  const separator = vault.value.root.includes("\\") ? "\\" : "/";
-  const root = vault.value.root.replace(/[/\\]+$/, "");
-  return `${root}${separator}${relative.split("/").join(separator)}`;
-}
-
-function vaultRelative(path: string | null): string {
-  if (!vault.value || !path) return "";
-  if (path === vault.value.root) return "";
-  const relative = path.startsWith(vault.value.root)
-    ? path.slice(vault.value.root.length)
-    : path;
-  return relative.replace(/^[/\\]/, "").split("\\").join("/");
-}
-
-const newNoteFolderResolution = computed(() =>
-  resolveFolderInput(newNoteFolderText.value),
-);
-const contextMenuStyle = computed(() => {
-  const menu = explorerMenu.value;
-  if (!menu) return {};
-  const width = 220;
-  const height = 245;
-  const left = Math.max(8, Math.min(menu.x, window.innerWidth - width - 8));
-  const top = Math.max(8, Math.min(menu.y, window.innerHeight - height - 8));
-  return { left: `${left}px`, top: `${top}px` };
-});
-const newFolderParentResolution = computed(() =>
-  resolveFolderInput(newFolderParentText.value),
-);
-const pendingDeleteDirty = computed(() => {
-  const node = pendingDelete.value;
-  if (!node) return false;
-  if (node.note) {
-    const buffer = buffers[node.note.path];
-    return Boolean(buffer && buffer.content !== buffer.saved);
-  }
-  if (!node.isDir) return false;
-  const prefix = absoluteVaultPath(node.path);
-  const separator = prefix.includes("\\") ? "\\" : "/";
-  return Object.keys(buffers).some((path) => {
-    if (path !== prefix && !path.startsWith(`${prefix}${separator}`)) return false;
-    const buffer = buffers[path];
-    return buffer.content !== buffer.saved;
-  });
-});
-const pendingDeleteNoteCount = computed(() => {
-  const node = pendingDelete.value;
-  if (!node) return 0;
-  if (!node.isDir) return node.note ? 1 : 0;
-  const prefix = `${node.path}/`;
-  return notes.value.filter((note) => note.relative === node.path || note.relative.startsWith(prefix)).length;
-});
-
-function openExplorerMenu(payload: { node: TreeNodeData; x: number; y: number }) {
-  explorerMenu.value = payload;
-}
-
-function closeExplorerMenu() {
-  explorerMenu.value = null;
-}
-
-async function moveNodeOn(payload: {
-  source: TreeNodeData;
-  target: TreeNodeData;
-}) {
-  const { source, target } = payload;
-  if (!target.isDir || source.path === target.path) return;
-  if (source.isDir && target.path.startsWith(`${source.path}/`)) {
-    setNotice(t("invalidMove"), "warning");
-    return;
-  }
-  const oldPath = source.note?.path ?? absoluteVaultPath(source.path);
-  const destination = absoluteVaultPath(target.path);
-  if (parentDirectory(oldPath) === destination) return;
-  await moveEntryTo(oldPath, destination, source.isDir, target.path);
-}
-
-async function moveNodeToRoot(source: TreeNodeData) {
-  if (!vault.value) return;
-  const oldPath = source.note?.path ?? absoluteVaultPath(source.path);
-  const destination = vault.value.root;
-  if (parentDirectory(oldPath) === destination) return;
-  await moveEntryTo(oldPath, destination, source.isDir, "");
-}
-
-async function moveEntryTo(
-  oldPath: string,
-  destination: string,
-  isDir: boolean,
-  destinationRelative: string,
-) {
-  if (dirtyAny.value && !(await saveAllBuffers())) return;
-  try {
-    const newPath = await api.moveEntry(oldPath, destination);
-    remapOpenEntries(oldPath, newPath, isDir);
-    if (destinationRelative) {
-      expanded.value = new Set([...expanded.value, destinationRelative]);
-    }
-    await refreshVault();
-    await reloadOpenBuffers();
-    setNotice(tFormat("movedTo", { path: vaultRelative(newPath) || newPath }), "success");
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
 }
 
 const tabCandidate = ref<{ path: string; x: number; y: number } | null>(null);
@@ -1304,344 +1119,6 @@ function onTabsClickCapture(event: MouseEvent) {
   event.stopPropagation();
 }
 
-function parentDirectory(path: string): string {
-  const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return index > 0 ? path.slice(0, index) : path;
-}
-
-function menuNewNote() {
-  const node = explorerMenu.value?.node;
-  if (!node) return;
-  const folder = node.isDir
-    ? absoluteVaultPath(node.path)
-    : node.note
-      ? parentDirectory(node.note.path)
-      : absoluteVaultPath(parentDirectory(node.path));
-  closeExplorerMenu();
-  openNewNoteIn(folder);
-}
-
-function menuNewFolder() {
-  const node = explorerMenu.value?.node;
-  if (!node) return;
-  const folder = node.isDir
-    ? absoluteVaultPath(node.path)
-    : node.note
-      ? parentDirectory(node.note.path)
-      : absoluteVaultPath(parentDirectory(node.path));
-  closeExplorerMenu();
-  openNewFolder(folder);
-}
-
-async function menuOpenLocation() {
-  const node = explorerMenu.value?.node;
-  closeExplorerMenu();
-  if (!node) return;
-  try {
-    await api.openLocation(node.note?.path ?? absoluteVaultPath(node.path));
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
-}
-
-async function menuCopyPath() {
-  const node = explorerMenu.value?.node;
-  closeExplorerMenu();
-  if (!node) return;
-  const path = node.note?.path ?? absoluteVaultPath(node.path);
-  try {
-    await navigator.clipboard.writeText(path);
-    setNotice(t("pathCopied"), "success");
-  } catch {
-    const area = document.createElement("textarea");
-    area.value = path;
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.append(area);
-    area.select();
-    const copied = document.execCommand("copy");
-    area.remove();
-    setNotice(copied ? t("pathCopied") : t("copyFailed"), copied ? "success" : "error");
-  }
-}
-
-function menuDelete() {
-  const node = explorerMenu.value?.node;
-  closeExplorerMenu();
-  if (!node) return;
-  pendingDelete.value = node;
-  modal.value = "delete";
-}
-
-function menuRename() {
-  const node = explorerMenu.value?.node;
-  closeExplorerMenu();
-  if (!node) return;
-  pendingRename.value = node;
-  renameName.value = node.name;
-  renameError.value = "";
-  modal.value = "rename";
-}
-
-function forgetEntry(path: string) {
-  delete buffers[path];
-  tabs.value = tabs.value.filter((tab) => tab.path !== path);
-  if (active.value?.path !== path) return;
-  active.value = null;
-  content.value = "";
-  savedContent.value = "";
-  modifiedMillis.value = null;
-  truncated.value = false;
-  readOnly.value = false;
-  conflict.value = false;
-  backlinks.value = [];
-  unresolved.value = [];
-  const next = tabs.value[tabs.value.length - 1];
-  if (next) void openNote(next);
-}
-
-function forgetPrefix(prefix: string) {
-  const separator = prefix.includes("\\") ? "\\" : "/";
-  const affected = new Set(
-    tabs.value
-      .filter(
-        (tab) => tab.path === prefix || tab.path.startsWith(`${prefix}${separator}`),
-      )
-      .map((tab) => tab.path),
-  );
-  if (affected.size === 0) return;
-
-  for (const path of affected) delete buffers[path];
-  tabs.value = tabs.value.filter((tab) => !affected.has(tab.path));
-
-  if (active.value && affected.has(active.value.path)) {
-    active.value = null;
-    content.value = "";
-    savedContent.value = "";
-    modifiedMillis.value = null;
-    truncated.value = false;
-    readOnly.value = false;
-    conflict.value = false;
-    backlinks.value = [];
-    unresolved.value = [];
-    const next = tabs.value[tabs.value.length - 1];
-    if (next) void openNote(next);
-  }
-}
-
-async function refreshVault(keepMissing = false) {
-  const root = vault.value?.root;
-  if (!root || refreshing.value) return;
-  refreshing.value = true;
-  try {
-    const summary = await api.openVault(root);
-    vault.value = summary;
-    notes.value = summary.notes;
-
-    const existing = new Set(summary.notes.map((note) => note.path));
-    let removed = 0;
-    let removedDirty = false;
-    for (const tab of [...tabs.value]) {
-      if (existing.has(tab.path)) continue;
-      const buffer = buffers[tab.path];
-      if (buffer && buffer.content !== buffer.saved) {
-        removedDirty = true;
-        continue;
-      }
-      if (keepMissing) {
-        // The watcher marks the tab as missing and lets the user decide.
-        continue;
-      }
-      forgetEntry(tab.path);
-      removed += 1;
-    }
-
-    if (!keepMissing && removedDirty) {
-      setNotice(t("refreshRemovedDirty"), "warning");
-    } else if (!keepMissing && removed > 0) {
-      setNotice(tFormat("refreshRemoved", { count: removed }));
-    }
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  } finally {
-    refreshing.value = false;
-  }
-}
-
-let windowBlurred = false;
-
-function onWindowBlur() {
-  windowBlurred = true;
-}
-
-function onWindowFocus() {
-  if (!windowBlurred) return;
-  windowBlurred = false;
-  if (!vault.value || !isTauriRuntime() || dirtyAny.value || refreshing.value) return;
-  void refreshVault();
-}
-
-async function confirmDelete() {
-  const node = pendingDelete.value;
-  if (!node) return;
-  try {
-    if (node.isDir) {
-      const target = absoluteVaultPath(node.path);
-      await api.trashFolder(target);
-      forgetPrefix(target);
-    } else if (node.note) {
-      await api.trashNote(node.note.path);
-      forgetEntry(node.note.path);
-    } else {
-      return;
-    }
-    pendingDelete.value = null;
-    modal.value = null;
-    await refreshVault();
-    if (view.value === "trash") await loadTrash();
-    setNotice(node.isDir ? t("deletedFolder") : t("deleted"), "success");
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
-}
-
-function titleFromPath(path: string): string {
-  return path.split(/[/\\]/).pop()?.replace(/\.(md|markdown)$/i, "") ?? path;
-}
-
-function remapOpenEntries(oldPath: string, newPath: string, isDir: boolean) {
-  const separator = oldPath.includes("\\") ? "\\" : "/";
-  const remap = (path: string): string | null => {
-    if (path === oldPath) return newPath;
-    if (isDir) {
-      const prefix = `${oldPath}${separator}`;
-      if (path.startsWith(prefix)) {
-        return `${newPath}${separator}${path.slice(prefix.length)}`;
-      }
-    }
-    return null;
-  };
-
-  for (const path of Object.keys(buffers)) {
-    const next = remap(path);
-    if (!next || next === path) continue;
-    buffers[next] = buffers[path];
-    delete buffers[path];
-  }
-  for (const path of Object.keys(noteModes)) {
-    const next = remap(path);
-    if (!next || next === path) continue;
-    noteModes[next] = noteModes[path];
-    delete noteModes[path];
-  }
-  for (const tab of tabs.value) {
-    const next = remap(tab.path);
-    if (!next || next === tab.path) continue;
-    tab.path = next;
-    tab.relative = vaultRelative(next);
-    if (!isDir) tab.title = titleFromPath(next);
-  }
-  if (active.value) {
-    const next = remap(active.value.path);
-    if (next && next !== active.value.path) {
-      active.value.path = next;
-      active.value.relative = vaultRelative(next);
-      if (!isDir) active.value.title = titleFromPath(next);
-    }
-  }
-
-  if (isDir) {
-    const oldRelative = vaultRelative(oldPath);
-    const newRelative = vaultRelative(newPath);
-    if (oldRelative && newRelative) {
-      const next = new Set<string>();
-      for (const path of expanded.value) {
-        if (path === oldRelative || path.startsWith(`${oldRelative}/`)) {
-          next.add(`${newRelative}${path.slice(oldRelative.length)}`);
-        } else {
-          next.add(path);
-        }
-      }
-      expanded.value = next;
-    }
-  }
-}
-
-async function reloadOpenBuffers() {
-  for (const tab of [...tabs.value]) {
-    const buffer = buffers[tab.path];
-    if (!buffer) continue;
-    try {
-      const loaded = await api.readNote(tab.path);
-      buffer.content = loaded.content;
-      buffer.saved = loaded.content;
-      buffer.modifiedMillis = loaded.modifiedMillis;
-      buffer.truncated = loaded.truncated;
-      buffer.readOnly = loaded.readOnly;
-      if (active.value?.path === tab.path) {
-        content.value = loaded.content;
-        savedContent.value = loaded.content;
-        modifiedMillis.value = loaded.modifiedMillis;
-        truncated.value = loaded.truncated;
-        readOnly.value = loaded.readOnly;
-        if (loaded.readOnly) mode.value = "preview";
-      }
-    } catch {
-      // The note may have disappeared during a concurrent operation.
-    }
-  }
-}
-
-async function confirmRename() {
-  const node = pendingRename.value;
-  if (!node) return;
-  const name = renameName.value.trim();
-  if (!name) return;
-
-  if (dirtyAny.value && !(await saveAllBuffers())) {
-    renameError.value = t("renameSaveFailed");
-    return;
-  }
-
-  const oldPath = node.note?.path ?? absoluteVaultPath(node.path);
-  try {
-    const newPath = await api.renameEntry(oldPath, name);
-    remapOpenEntries(oldPath, newPath, node.isDir);
-    pendingRename.value = null;
-    renameError.value = "";
-    modal.value = null;
-    await refreshVault();
-    await reloadOpenBuffers();
-    setNotice(t("renamed"), "success");
-  } catch (error) {
-    renameError.value = errorMessage(error);
-  }
-}
-
-async function revealActiveNote() {
-  const note = active.value;
-  if (!note) return;
-  const next = new Set(expanded.value);
-  for (const folder of ancestorsOf(note.relative)) next.add(folder);
-  expanded.value = next;
-  await nextTick();
-  const rows = Array.from(document.querySelectorAll<HTMLElement>(".tree-row"));
-  rows.find((row) => row.dataset.treePath === note.relative)?.scrollIntoView({
-    block: "nearest",
-  });
-}
-
-function collapseAllFolders() {
-  expanded.value = new Set();
-}
-
-function toggleDir(path: string) {
-  const next = new Set(expanded.value);
-  if (next.has(path)) next.delete(path);
-  else next.add(path);
-  expanded.value = next;
-}
-
 function openQuickOpen(mode: SearchMode = "files") {
   paletteMode.value = mode;
   quickOpen.value = true;
@@ -1658,6 +1135,19 @@ function closeQuickOpen() {
 function openQuickResult(note: NoteMeta) {
   closeQuickOpen();
   void openNote(note);
+}
+
+let windowBlurred = false;
+
+function onWindowBlur() {
+  windowBlurred = true;
+}
+
+function onWindowFocus() {
+  if (!windowBlurred) return;
+  windowBlurred = false;
+  if (!vault.value || !isTauriRuntime() || dirtyAny.value || refreshing.value) return;
+  void refreshVault();
 }
 
 function isTauriRuntime(): boolean {
