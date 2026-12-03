@@ -56,6 +56,7 @@ import { useSession } from "./composables/useSession";
 import { useWindowChrome } from "./composables/useWindowChrome";
 import { usePanelResize } from "./composables/usePanelResize";
 import { useShortcuts } from "./composables/useShortcuts";
+import { useViews } from "./composables/useViews";
 import { useSettings } from "./composables/useSettings";
 import { ancestorsOf, buildTree, rootDirectories } from "./lib/tree";
 import type { TreeNode as TreeNodeData } from "./lib/tree";
@@ -72,19 +73,15 @@ import { resolveTheme } from "./lib/theme";
 import { translate, translateFormat, type MessageKey } from "./lib/i18n";
 import type {
   AppError,
-  GraphData,
   Language,
   NoteContent,
   NoteMeta,
   AppView,
   FontOption,
-  SearchHit,
   Recovery,
   RecoveryEntry,
   SearchMode,
-  TagGroup,
   Theme,
-  TrashEntry,
   UpdateMode,
   ViewMode,
   UnresolvedLink,
@@ -205,11 +202,6 @@ const vaultError = ref("");
 const search = ref("");
 const quickOpen = ref(false);
 const paletteMode = ref<SearchMode>("files");
-const graph = ref<GraphData>({ nodes: [], edges: [] });
-const graphMode = ref<"folders" | "links">("folders");
-const graphExpanded = ref<Set<string>>(new Set());
-const graphView = ref<InstanceType<typeof GraphView> | null>(null);
-const selectedGraphNode = ref<string | null>(null);
 const backlinks = ref<NoteMeta[]>([]);
 const unresolved = ref<UnresolvedLink[]>([]);
 const conflict = ref(false);
@@ -218,9 +210,6 @@ const newNoteError = ref("");
 const newNoteFolderText = ref("");
 const explorerMenu = ref<{ node: TreeNodeData; x: number; y: number } | null>(null);
 const pendingDelete = ref<TreeNodeData | null>(null);
-const pendingPurge = ref<TrashEntry | null>(null);
-const trashEntries = ref<TrashEntry[]>([]);
-const trashLoading = ref(false);
 const refreshing = ref(false);
 const newFolderParentText = ref("");
 const newFolderName = ref("");
@@ -229,10 +218,6 @@ const pendingRename = ref<TreeNodeData | null>(null);
 const renameName = ref("");
 const renameError = ref("");
 
-const searchResults = ref<SearchHit[]>([]);
-const searchLoading = ref(false);
-const tagGroups = ref<TagGroup[]>([]);
-const tagsLoading = ref(false);
 
 interface BufferState {
   content: string;
@@ -284,59 +269,6 @@ const paletteNotes = computed(() => {
 const tree = computed(() =>
   buildTree(notes.value, vault.value?.folders ?? []),
 );
-const selectedGraph = computed(() => {
-  if (!selectedGraphNode.value) return null;
-  const node = graph.value.nodes.find((item) => item.id === selectedGraphNode.value);
-  if (!node) return null;
-  const links = graph.value.edges
-    .filter((edge) => edge.target === node.id)
-    .map((edge) => graph.value.nodes.find((item) => item.id === edge.source))
-    .filter((item): item is NonNullable<typeof item> => Boolean(item));
-  return { node, backlinks: links };
-});
-function graphNote(id: string): NoteMeta | undefined {
-  return notes.value.find((note) => note.path === id);
-}
-
-function toggleGraphFolder(path: string) {
-  const next = new Set(graphExpanded.value);
-  if (next.has(path)) {
-    next.delete(path);
-  } else {
-    next.add(path);
-  }
-  graphExpanded.value = next;
-}
-
-function collapseGraphFolders() {
-  graphExpanded.value = new Set();
-}
-
-async function revealInExplorer(note: NoteMeta) {
-  const parts = note.relative.split("/");
-  const next = new Set(expanded.value);
-  for (let index = 0; index < parts.length - 1; index += 1) {
-    next.add(parts.slice(0, index + 1).join("/"));
-  }
-  expanded.value = next;
-  await openNote(note);
-  await nextTick();
-  const row = document.querySelector<HTMLElement>(
-    `[data-tree-path="${CSS.escape(note.relative)}"]`,
-  );
-  row?.scrollIntoView({ block: "center" });
-}
-
-async function openGraphNode(id: string) {
-  const note = graphNote(id);
-  if (note) await openNote(note);
-}
-
-async function revealGraphNode(id: string) {
-  const note = graphNote(id);
-  if (note) await revealInExplorer(note);
-}
-
 const activeLines = computed(() => content.value.split("\n").length);
 const activeBytes = computed(() => new TextEncoder().encode(content.value).length);
 const quickResults = computed(() => paletteNotes.value.slice(0, 60));
@@ -499,6 +431,50 @@ const { onKeydown } = useShortcuts({
   openQuickOpen,
   closeQuickOpen,
   closeExplorerMenu,
+});
+
+const {
+  graph,
+  graphMode,
+  graphExpanded,
+  graphView,
+  selectedGraphNode,
+  selectedGraph,
+  openGraphNode,
+  revealGraphNode,
+  toggleGraphFolder,
+  collapseGraphFolders,
+  showGraph,
+  searchResults,
+  searchLoading,
+  openSearchHit,
+  runSearch,
+  tagGroups,
+  tagsLoading,
+  showTags,
+  trashEntries,
+  trashLoading,
+  pendingPurge,
+  showTrash,
+  loadTrash,
+  restoreEntry,
+  requestPurge,
+  confirmPurge,
+  requestEmptyTrash,
+  confirmEmptyTrash,
+} = useViews({
+  language,
+  search,
+  notes,
+  vault,
+  expanded,
+  view,
+  modal,
+  notify: setNotice,
+  errorMessage,
+  openNote,
+  refreshVault,
+  vaultRelative,
 });
 
 function markTab(set: Set<string>, path: string, present: boolean): Set<string> {
@@ -1358,15 +1334,6 @@ async function createFolder() {
   }
 }
 
-async function showGraph() {
-  view.value = "graph";
-  try {
-    graph.value = await api.graph();
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
-}
-
 function closeTab(note: NoteMeta) {
   const buffer = buffers[note.path];
   if (buffer && buffer.content !== buffer.saved) {
@@ -1404,121 +1371,6 @@ function discardAndClose() {
     pendingClose.value = null;
   }
   modal.value = null;
-}
-
-function openSearchHit(hit: SearchHit) {
-  const note = notes.value.find((item) => item.path === hit.path);
-  if (note) void openNote(note);
-}
-
-let searchRequest = 0;
-
-/** Search note bodies. Only runs for the content mode of quick open. */
-async function runSearch() {
-  const query = search.value.trim();
-  if (!vault.value || !contentQueryReady(query)) {
-    searchResults.value = [];
-    searchLoading.value = false;
-    return;
-  }
-  const request = ++searchRequest;
-  searchLoading.value = true;
-  try {
-    const hits = await api.search(query);
-    // Ignore a slow response that a newer query already replaced.
-    if (request === searchRequest) searchResults.value = hits;
-  } catch (error) {
-    if (request === searchRequest) setNotice(errorMessage(error), "error");
-  } finally {
-    if (request === searchRequest) searchLoading.value = false;
-  }
-}
-
-async function showTags() {
-  view.value = "tags";
-  tagsLoading.value = true;
-  try {
-    tagGroups.value = await api.tags();
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  } finally {
-    tagsLoading.value = false;
-  }
-}
-
-async function showTrash() {
-  view.value = "trash";
-  await loadTrash();
-}
-
-async function loadTrash() {
-  if (!vault.value) {
-    trashEntries.value = [];
-    return;
-  }
-  trashLoading.value = true;
-  try {
-    trashEntries.value = await api.listTrash();
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  } finally {
-    trashLoading.value = false;
-  }
-}
-
-
-
-async function restoreEntry(entry: TrashEntry) {
-  try {
-    const restored = await api.restoreTrash(entry.id);
-    await refreshVault();
-    await loadTrash();
-    setNotice(
-      tFormat("restoredTo", {
-        path: vaultRelative(restored) || restored,
-      }),
-      "success",
-    );
-    const note = notes.value.find((item) => item.path === restored);
-    if (note) await openNote(note);
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
-}
-
-function requestPurge(entry: TrashEntry) {
-  pendingPurge.value = entry;
-  modal.value = "purge";
-}
-
-async function confirmPurge() {
-  const entry = pendingPurge.value;
-  if (!entry) return;
-  try {
-    await api.purgeTrash(entry.id);
-    pendingPurge.value = null;
-    modal.value = null;
-    await loadTrash();
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
-}
-
-function requestEmptyTrash() {
-  if (trashEntries.value.length > 0) {
-    modal.value = "empty-trash";
-  }
-}
-
-async function confirmEmptyTrash() {
-  try {
-    const count = await api.emptyTrash();
-    modal.value = null;
-    trashEntries.value = [];
-    setNotice(tFormat("trashEmptied", { count }), "success");
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
 }
 
 function toggleLanguage() {
