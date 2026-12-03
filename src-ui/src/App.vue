@@ -42,6 +42,7 @@ import FolderMap from "./components/graph/FolderMap.vue";
 import EmptyState from "./components/common/EmptyState.vue";
 import AppTitlebar from "./components/layout/AppTitlebar.vue";
 import AboutDialog from "./components/dialogs/AboutDialog.vue";
+import WhatsNewDialog from "./components/dialogs/WhatsNewDialog.vue";
 import AppSidebar from "./components/layout/AppSidebar.vue";
 import StatusBar from "./components/layout/StatusBar.vue";
 import InspectorPane from "./components/layout/InspectorPane.vue";
@@ -3639,15 +3640,13 @@ watch([search, paletteMode], () => {
           </div>
         </template>
 
-        <template v-else-if="modal === 'whats-new'">
-          <h2>{{ tFormat("whatsNewTitle", { version: whatsNew?.version ?? "" }) }}</h2>
-          <p class="muted update-notes">
-            {{ formatReleaseNotes(whatsNew?.notes ?? "") }}
-          </p>
-          <div class="modal-actions">
-            <button class="primary-button" @click="modal = null">{{ t("gotIt") }}</button>
-          </div>
-        </template>
+        <WhatsNewDialog
+          v-else-if="modal === 'whats-new'"
+          :language="language"
+          :version="whatsNew?.version ?? ''"
+          :notes="whatsNew?.notes ?? ''"
+          @close="modal = null"
+        />
 
         <AboutDialog
           v-else-if="modal === 'about'"
