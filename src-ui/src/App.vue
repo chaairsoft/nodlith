@@ -55,6 +55,7 @@ import { useToasts } from "./composables/useToasts";
 import { useSession } from "./composables/useSession";
 import { useWindowChrome } from "./composables/useWindowChrome";
 import { usePanelResize } from "./composables/usePanelResize";
+import { useShortcuts } from "./composables/useShortcuts";
 import { useSettings } from "./composables/useSettings";
 import { ancestorsOf, buildTree, rootDirectories } from "./lib/tree";
 import type { TreeNode as TreeNodeData } from "./lib/tree";
@@ -479,6 +480,26 @@ const {
 });
 
 const { beginResize } = usePanelResize({ sidebarWidth, inspectorWidth, dir });
+
+const { onKeydown } = useShortcuts({
+  editor: editorRef,
+  active,
+  view,
+  sidebarOpen,
+  inspectorOpen,
+  explorerMenu,
+  quickOpen,
+  modal,
+  pendingClose,
+  save,
+  closeTab,
+  pickVault,
+  openNewNote,
+  toggleMode,
+  openQuickOpen,
+  closeQuickOpen,
+  closeExplorerMenu,
+});
 
 function markTab(set: Set<string>, path: string, present: boolean): Set<string> {
   if (present === set.has(path)) return set;
@@ -2130,82 +2151,6 @@ function openQuickResult(note: NoteMeta) {
 
 function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-}
-
-function editorHasFocus(): boolean {
-  const element = document.activeElement;
-  return element instanceof HTMLElement && element.closest(".cm-editor") !== null;
-}
-
-function onKeydown(event: KeyboardEvent) {
-  const mod = event.ctrlKey || event.metaKey;
-  const key = event.key.toLowerCase();
-
-  // Inside the editor these keys format text; outside they keep their app
-  // shortcuts (Ctrl/Cmd+B sidebar, Ctrl/Cmd+K quick open).
-  if (mod && !event.shiftKey && !event.altKey && editorHasFocus()) {
-    if (key === "b") {
-      event.preventDefault();
-      editorRef.value?.wrapSelection("**");
-      return;
-    }
-    if (key === "i") {
-      event.preventDefault();
-      editorRef.value?.wrapSelection("*");
-      return;
-    }
-    if (key === "k") {
-      event.preventDefault();
-      editorRef.value?.insertLink();
-      return;
-    }
-  }
-
-  if (mod && key === ",") {
-    event.preventDefault();
-    view.value = "settings";
-  } else if (mod && key === "w") {
-    event.preventDefault();
-    if (active.value) closeTab(active.value);
-  } else if (mod && key === "k") {
-    event.preventDefault();
-    openQuickOpen();
-  } else if (mod && key === "p") {
-    event.preventDefault();
-    openQuickOpen();
-  } else if (mod && key === "o") {
-    event.preventDefault();
-    void pickVault();
-  } else if (mod && key === "n") {
-    event.preventDefault();
-    openNewNote();
-  } else if (mod && key === "b") {
-    event.preventDefault();
-    sidebarOpen.value = !sidebarOpen.value;
-  } else if (mod && event.shiftKey && key === "f") {
-    event.preventDefault();
-    openQuickOpen("content");
-  } else if (mod && event.shiftKey && key === "i") {
-    event.preventDefault();
-    inspectorOpen.value = !inspectorOpen.value;
-  } else if (mod && key === "s") {
-    event.preventDefault();
-    void save();
-  } else if (mod && key === "e" && active.value) {
-    event.preventDefault();
-    toggleMode();
-  } else if (event.key === "Escape") {
-    if (explorerMenu.value) {
-      closeExplorerMenu();
-      return;
-    }
-    if (quickOpen.value) {
-      closeQuickOpen();
-      return;
-    }
-    modal.value = null;
-    pendingClose.value = null;
-  }
 }
 
 watch(
