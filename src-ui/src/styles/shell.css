@@ -47,6 +47,18 @@
   height: 100%;
 }
 
+/* macOS keeps its own traffic lights over the title bar (titleBarStyle
+   Overlay), so reserve their corner and hide the custom buttons. The physical
+   left padding stays on the left in right-to-left layouts. */
+html[data-os="macos"] .titlebar {
+  padding-left: 78px;
+  padding-right: 12px;
+}
+
+html[data-os="macos"] .window-controls {
+  display: none;
+}
+
 .window-controls {
   display: flex;
   align-items: center;

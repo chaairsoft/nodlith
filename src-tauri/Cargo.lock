@@ -2576,7 +2576,7 @@ dependencies = [
 
 [[package]]
 name = "nodlith-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "petgraph",
  "pulldown-cmark",
@@ -2585,7 +2585,7 @@ dependencies = [
 
 [[package]]
 name = "nodlith-desktop"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "log",
  "nodlith-core",
@@ -2605,7 +2605,7 @@ dependencies = [
 
 [[package]]
 name = "nodlith-runtime"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nodlith-core",
  "nodlith-storage",
@@ -2615,7 +2615,7 @@ dependencies = [
 
 [[package]]
 name = "nodlith-settings"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ron",
  "serde",
@@ -2623,7 +2623,7 @@ dependencies = [
 
 [[package]]
 name = "nodlith-storage"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nodlith-core",
  "notify",

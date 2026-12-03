@@ -1,6 +1,82 @@
 mod backend;
 mod updater;
 
+use tauri::Emitter;
+
+/// Native macOS menu.
+///
+/// The default menu quits without letting the interface save or ask about
+/// unsaved notes, and its About item is a system panel instead of the app
+/// dialog. This menu routes those three commands through the interface and
+/// keeps the standard Edit roles so copy, paste, and undo work in the webview.
+fn setup_native_menu(app: &mut tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+
+    let about = MenuItem::with_id(app, "about", "About Nodlith", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Nodlith", true, Some("CmdOrCtrl+Q"))?;
+
+    let application = Submenu::with_items(
+        app,
+        "Nodlith",
+        true,
+        &[
+            &about,
+            &PredefinedMenuItem::separator(app)?,
+            &settings,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::services(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::show_all(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
+    )?;
+
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+
+    let window = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::bring_all_to_front(app, None)?,
+        ],
+    )?;
+
+    app.set_menu(Menu::with_items(app, &[&application, &edit, &window])?)?;
+
+    app.on_menu_event(|app, event| {
+        let name = match event.id().as_ref() {
+            "about" => "menu://about",
+            "settings" => "menu://settings",
+            "quit" => "menu://quit",
+            _ => return,
+        };
+        let _ = app.emit(name, ());
+    });
+
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -12,6 +88,7 @@ pub fn run() {
         .manage(updater::UpdaterState::default())
         .manage(backend::WatchState::default())
         .invoke_handler(tauri::generate_handler![
+            backend::desktop_platform,
             backend::default_vault,
             backend::open_vault,
             backend::close_vault,
@@ -52,6 +129,12 @@ pub fn run() {
             updater::cancel_update
         ])
         .setup(|app| {
+            // macOS keeps its native decorations and traffic lights, so the
+            // native menu is only installed there. The menu code is compiled on
+            // every desktop target to keep one binary honest.
+            if cfg!(target_os = "macos") {
+                setup_native_menu(app)?;
+            }
             if cfg!(debug_assertions) {
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()

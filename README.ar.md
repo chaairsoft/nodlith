@@ -95,10 +95,11 @@
 
 ### المنصات
 
-- Linux: `.deb` وAppImage؛ Windows: مثبّت NSIS (ويُبنى أيضًا من لينكس).
-- التحديثات: AppImage يستبدل نفسه مباشرة، و`.deb` يطلب كلمة مرور المسؤول قبل
-  تثبيت الحزمة الجديدة.
-- يستخدم WebView النظام (WebKitGTK أو WebView2)، فتبقى الحزم صغيرة.
+- Linux: `.deb` وAppImage؛ Windows: مثبّت NSIS؛ macOS: `.dmg` لمعالجات Apple
+  Silicon وIntel.
+- التحديثات: AppImage يستبدل نفسه مباشرة، و`.deb` يطلب كلمة مرور المسؤول،
+  وmacOS يستبدل حزمة التطبيق.
+- يستخدم WebView النظام (WebKitGTK أو WebView2 أو WebKit)، فتبقى الحزم صغيرة.
 
 ## اختصارات لوحة المفاتيح
 
@@ -111,6 +112,8 @@
 | `Ctrl/Cmd+E` | تبديل تعديل/معاينة |
 | `Ctrl/Cmd+B` | إظهار/إخفاء الشريط الجانبي |
 | `Ctrl/Cmd+Shift+I` | إظهار/إخفاء المفتش |
+| `Ctrl/Cmd+W` | إغلاق التبويب النشط |
+| `Cmd+,` | فتح الإعدادات (macOS) |
 | `Esc` | إغلاق القائمة أو اللوحة أو النافذة |
 
 ## التثبيت
@@ -119,14 +122,19 @@
 
 ```bash
 # Linux (Debian/Ubuntu)
-sudo apt install ./Nodlith_0.1.0_amd64.deb
+sudo apt install ./Nodlith_0.3.0_amd64.deb
 
 # Windows: شغّل المثبّت
-Nodlith_0.1.0_x64-setup.exe
+Nodlith_0.3.0_x64-setup.exe
+
+# macOS (Apple Silicon أو Intel)
+Nodlith_0.3.0_aarch64.dmg
+Nodlith_0.3.0_x64.dmg
 ```
 
-> الحزم غير موقّعة. قد يظهر تحذير SmartScreen على ويندوز إذا نُزّل الملف من
-> الإنترنت.
+> الحزم غير موقّعة. قد يظهر تحذير SmartScreen على ويندوز، وقد يذكر macOS أنه
+> تعذّر التحقق من التطبيق. لفتحه، انقر عليه بالزر الأيمن ثم اختر «فتح»، أو اسمح
+> به من إعدادات النظام ← الخصوصية والأمان.
 
 يحتاج AppImage إلى `glibc` إصدار 2.35 أو أحدث (Ubuntu 22.04+، Debian 12+،
 Fedora 36+) وإلى `libfuse2`. وبدون FUSE شغّله بـ`--appimage-extract-and-run`.
@@ -150,6 +158,7 @@ npm run dev          # تشغيل التطبيق (Vite على المنفذ 1420)
 npm run bundle:deb          # Debian/Ubuntu
 npm run bundle:appimage     # AppImage
 npm run bundle:windows      # Windows (على Windows)
+npm run bundle:macos        # macOS: حزمة .app و.dmg (على macOS)
 ```
 
 ## بنية المشروع

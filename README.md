@@ -94,10 +94,12 @@
 
 ### Platforms
 
-- Linux `.deb` and AppImage; Windows NSIS installer, also cross-built from Linux.
+- Linux `.deb` and AppImage; Windows NSIS installer; macOS `.dmg` for Apple
+  Silicon and Intel.
 - Auto-updates: an AppImage replaces itself in place; a `.deb` install asks for
-  the administrator password before installing the new package.
-- Uses the system WebView (WebKitGTK or WebView2), keeping installers small.
+  the administrator password; macOS replaces the app bundle.
+- Uses the system WebView (WebKitGTK, WebView2, or WebKit), keeping installers
+  small.
 
 ## Keyboard shortcuts
 
@@ -110,6 +112,8 @@
 | `Ctrl/Cmd+E` | Toggle edit/preview |
 | `Ctrl/Cmd+B` | Toggle sidebar |
 | `Ctrl/Cmd+Shift+I` | Toggle inspector |
+| `Ctrl/Cmd+W` | Close the active tab |
+| `Cmd+,` | Open settings (macOS) |
 | `Esc` | Close the menu, palette, or dialog |
 
 ## Install
@@ -118,14 +122,20 @@ Build locally, or use the Releases page once artifacts are published:
 
 ```bash
 # Linux (Debian/Ubuntu)
-sudo apt install ./Nodlith_0.1.0_amd64.deb
+sudo apt install ./Nodlith_0.3.0_amd64.deb
 
 # Windows
-Nodlith_0.1.0_x64-setup.exe
+Nodlith_0.3.0_x64-setup.exe
+
+# macOS (Apple Silicon or Intel)
+Nodlith_0.3.0_aarch64.dmg
+Nodlith_0.3.0_x64.dmg
 ```
 
-> Installers are not code-signed. Windows may show a SmartScreen warning for
-> copies downloaded from the internet.
+> Installers are not code-signed. Windows may show a SmartScreen warning, and
+> macOS may say it cannot check the app for malicious software. To open it,
+> right-click the app and choose Open, or allow it in System Settings → Privacy
+> & Security.
 
 The AppImage needs `glibc` 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+)
 and `libfuse2`. Without FUSE, run it with `--appimage-extract-and-run`. The
@@ -150,6 +160,7 @@ Packages:
 npm run bundle:deb          # Debian/Ubuntu
 npm run bundle:appimage     # AppImage
 npm run bundle:windows      # Windows (on Windows)
+npm run bundle:macos        # macOS .app and .dmg (on macOS)
 ```
 
 ## Project layout

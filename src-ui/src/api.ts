@@ -19,6 +19,7 @@ import type {
 } from "./types";
 
 export const api = {
+  platform: () => invoke<string>("desktop_platform"),
   defaultVault: () => invoke<string | null>("default_vault"),
   openVault: (path: string) => invoke<VaultSummary>("open_vault", { path }),
   closeVault: () => invoke<void>("close_vault"),

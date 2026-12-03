@@ -255,6 +255,9 @@ let recoveryChecked = false;
 let recoverySuppressed = false;
 let autosaveNotified = false;
 let unlistenVault: (() => void) | null = null;
+let unlistenMenuAbout: (() => void) | null = null;
+let unlistenMenuSettings: (() => void) | null = null;
+let unlistenMenuQuit: (() => void) | null = null;
 let sessionRestoring = false;
 
 const html = computed(() => renderMarkdown(content.value));
@@ -349,7 +352,7 @@ const noteFontFamily = computed(
 );
 
 const settingsLoaded = ref(false);
-const appVersion = ref("0.2.0");
+const appVersion = ref("0.3.0");
 const updaterSupported = ref(false);
 const updateMode = ref<UpdateMode>("off");
 const autosaveSeconds = ref(0);
@@ -2414,6 +2417,21 @@ function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+function detectPlatform(): string {
+  if (typeof navigator === "undefined") return "unknown";
+  const agent = navigator.userAgent;
+  if (/mac/i.test(agent)) return "macos";
+  if (/win/i.test(agent)) return "windows";
+  return "linux";
+}
+
+// The user agent is already correct in the webview; the command below confirms
+// it. Setting the class here avoids a frame where macOS shows the custom
+// window buttons before the native traffic lights.
+if (typeof document !== "undefined") {
+  document.documentElement.dataset.os = detectPlatform();
+}
+
 async function windowAction(action: "minimize" | "maximize") {
   if (!isTauriRuntime()) return;
   const win = getCurrentWindow();
@@ -2500,7 +2518,13 @@ function onKeydown(event: KeyboardEvent) {
     }
   }
 
-  if (mod && key === "k") {
+  if (mod && key === ",") {
+    event.preventDefault();
+    view.value = "settings";
+  } else if (mod && key === "w") {
+    event.preventDefault();
+    if (active.value) closeTab(active.value);
+  } else if (mod && key === "k") {
     event.preventDefault();
     openQuickOpen();
   } else if (mod && key === "p") {
@@ -2651,6 +2675,22 @@ onMounted(async () => {
         modal.value = "quit";
       }
     });
+    unlistenMenuAbout = await listen("menu://about", () => {
+      modal.value = "about";
+    });
+    unlistenMenuSettings = await listen("menu://settings", () => {
+      view.value = "settings";
+    });
+    unlistenMenuQuit = await listen("menu://quit", () => {
+      void requestClose();
+    });
+  }
+  try {
+    document.documentElement.dataset.os = isTauriRuntime()
+      ? await api.platform()
+      : detectPlatform();
+  } catch {
+    document.documentElement.dataset.os = detectPlatform();
   }
   await nextTick();
   await loadSettings();
@@ -2668,6 +2708,9 @@ onBeforeUnmount(() => {
   window.removeEventListener("focus", onWindowFocus);
   unlistenVault?.();
   unlistenClose?.();
+  unlistenMenuAbout?.();
+  unlistenMenuSettings?.();
+  unlistenMenuQuit?.();
   if (vaultRefreshTimer) window.clearTimeout(vaultRefreshTimer);
   if (autosaveTimer) window.clearInterval(autosaveTimer);
   if (recoveryTimer) window.clearTimeout(recoveryTimer);
