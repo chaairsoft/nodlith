@@ -4,7 +4,6 @@ import {
   nextTick,
   onBeforeUnmount,
   onMounted,
-  reactive,
   ref,
   watch,
 } from "vue";
@@ -57,6 +56,7 @@ import { useWindowChrome } from "./composables/useWindowChrome";
 import { usePanelResize } from "./composables/usePanelResize";
 import { useShortcuts } from "./composables/useShortcuts";
 import { useViews } from "./composables/useViews";
+import { createWorkspace, type Workspace } from "./workspace";
 import { useSettings } from "./composables/useSettings";
 import { ancestorsOf, buildTree, rootDirectories } from "./lib/tree";
 import type { TreeNode as TreeNodeData } from "./lib/tree";
@@ -84,9 +84,7 @@ import type {
   Theme,
   UpdateMode,
   ViewMode,
-  UnresolvedLink,
   VaultChange,
-  VaultSummary,
 } from "./types";
 
 type View = AppView;
@@ -174,23 +172,31 @@ const sidebarWidth = ref(Number(localStorage.getItem("nodlith.sidebarWidth")) ||
 const inspectorWidth = ref(Number(localStorage.getItem("nodlith.inspectorWidth")) || 280);
 
 const view = ref<View>("notes");
-const mode = ref<ViewMode>("edit");
 const lastMode = ref<ViewMode>(
   localStorage.getItem("nodlith.viewMode") === "preview" ? "preview" : "edit",
 );
-const vault = ref<VaultSummary | null>(null);
-const notes = ref<NoteMeta[]>([]);
-const expanded = ref<Set<string>>(new Set());
-const active = ref<NoteMeta | null>(null);
+const workspace: Workspace = createWorkspace();
+const {
+  vault,
+  notes,
+  expanded,
+  active,
+  tabs,
+  mode,
+  content,
+  savedContent,
+  modifiedMillis,
+  truncated,
+  readOnly,
+  backlinks,
+  unresolved,
+  conflict,
+  buffers,
+  noteModes,
+} = workspace;
 const editorRef = ref<InstanceType<typeof MarkdownEditor> | null>(null);
-const tabs = ref<NoteMeta[]>([]);
 const draggedTabPath = ref<string | null>(null);
 const tabDropTarget = ref<string | null>(null);
-const content = ref("");
-const savedContent = ref("");
-const modifiedMillis = ref<number | null>(null);
-const truncated = ref(false);
-const readOnly = ref(false);
 const loading = ref(false);
 const {
   toasts,
@@ -202,9 +208,6 @@ const vaultError = ref("");
 const search = ref("");
 const quickOpen = ref(false);
 const paletteMode = ref<SearchMode>("files");
-const backlinks = ref<NoteMeta[]>([]);
-const unresolved = ref<UnresolvedLink[]>([]);
-const conflict = ref(false);
 const newNoteName = ref("");
 const newNoteError = ref("");
 const newNoteFolderText = ref("");
@@ -219,16 +222,6 @@ const renameName = ref("");
 const renameError = ref("");
 
 
-interface BufferState {
-  content: string;
-  saved: string;
-  modifiedMillis: number | null;
-  truncated: boolean;
-  readOnly: boolean;
-  mode: ViewMode;
-}
-const buffers = reactive<Record<string, BufferState>>({});
-const noteModes = reactive<Record<string, ViewMode>>({});
 const modal = ref<Modal>(null);
 const pendingClose = ref<NoteMeta | null>(null);
 let searchTimer: number | undefined;
