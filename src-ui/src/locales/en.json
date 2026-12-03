@@ -224,5 +224,8 @@
   "repository": "Repository",
   "releases": "Releases",
   "reportIssue": "Report an issue",
-  "license": "MIT License"
+  "license": "MIT License",
+  "updateSize": "Download size: {size}",
+  "whatsNewTitle": "What's new in Nodlith {version}",
+  "gotIt": "Got it"
 }

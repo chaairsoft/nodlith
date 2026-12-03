@@ -57,7 +57,14 @@ pub enum UpdateCheck {
     /// prereleases exist and GitHub excludes them from `releases/latest`.
     Unpublished,
     /// A newer version is available and stored in [`UpdaterState`].
-    Available { version: String, notes: String },
+    Available {
+        version: String,
+        notes: String,
+        /// Package size from the manifest, when the publisher included it.
+        size: Option<u64>,
+        /// A verified package from an earlier session is waiting.
+        cached: bool,
+    },
 }
 
 /// Progress reported while an update downloads.
@@ -134,6 +141,11 @@ pub async fn check_update(
             if let Ok(mut pending) = state.pending.lock() {
                 pending.take();
             }
+            if let Ok(mut ready) = state.ready.lock()
+                && let Some(old) = ready.take()
+            {
+                let _ = fs::remove_file(old.path);
+            }
             return Ok(UpdateCheck::Unpublished);
         }
         Err(error) => return Err(failure(reason_of(&error), error.to_string())),
@@ -143,18 +155,56 @@ pub async fn check_update(
         if let Ok(mut pending) = state.pending.lock() {
             pending.take();
         }
+        if let Ok(mut ready) = state.ready.lock()
+            && let Some(old) = ready.take()
+        {
+            let _ = fs::remove_file(old.path);
+        }
         return Ok(UpdateCheck::Current);
     };
 
-    let result = UpdateCheck::Available {
-        version: update.version.clone(),
-        notes: update.body.clone().unwrap_or_default(),
-    };
-    let Ok(mut pending) = state.pending.lock() else {
+    let version = update.version.clone();
+    let notes = update.body.clone().unwrap_or_default();
+    let mut size = platform_size(&update.raw_json, &update.target);
+    let cached_path = download_path(&app, &version)
+        .ok()
+        .filter(|path| path.is_file());
+    let cached = cached_path.is_some();
+    if size.is_none() {
+        size = cached_path
+            .as_ref()
+            .and_then(|path| fs::metadata(path).ok())
+            .map(|metadata| metadata.len());
+    }
+
+    let (Ok(mut pending), Ok(mut ready)) = (state.pending.lock(), state.ready.lock()) else {
         return Err(failure(FailureReason::Failed, UNKNOWN_STATE));
     };
-    *pending = Some(update);
-    Ok(result)
+
+    // A package for another version was never installed; the manifest has moved on.
+    if let Some(old) = ready.take()
+        && old.update.version != version
+    {
+        let _ = fs::remove_file(&old.path);
+    }
+
+    match cached_path {
+        Some(path) => {
+            pending.take();
+            *ready = Some(ReadyUpdate { update, path });
+        }
+        None => {
+            *pending = Some(update);
+        }
+    }
+
+    cleanup_stale_packages(&app, &version);
+    Ok(UpdateCheck::Available {
+        version,
+        notes,
+        size,
+        cached,
+    })
 }
 
 fn download_path(app: &AppHandle, version: &str) -> Result<PathBuf, UpdateFailure> {
@@ -164,6 +214,33 @@ fn download_path(app: &AppHandle, version: &str) -> Result<PathBuf, UpdateFailur
         .map_err(|error| failure(FailureReason::Failed, error.to_string()))?
         .join("updates");
     Ok(directory.join(format!("Nodlith-{version}.pkg")))
+}
+
+/// Size announced in the manifest for the current target, if the publisher
+/// included it. Older manifests do not.
+fn platform_size(manifest: &serde_json::Value, target: &str) -> Option<u64> {
+    manifest
+        .get("platforms")?
+        .get(target)?
+        .get("size")?
+        .as_u64()
+}
+
+/// Remove packages left by earlier versions so the cache holds one download.
+fn cleanup_stale_packages(app: &AppHandle, keep_version: &str) {
+    let Ok(directory) = app.path().app_cache_dir().map(|dir| dir.join("updates")) else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    let keep = format!("Nodlith-{keep_version}.pkg");
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with("Nodlith-") && name.ends_with(".pkg") && name != keep {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Download the update found by [`check_update`] and keep it for installation.
@@ -340,11 +417,15 @@ mod tests {
         let available = serde_json::to_value(UpdateCheck::Available {
             version: "0.2.0".to_owned(),
             notes: "Fixes".to_owned(),
+            size: Some(2048),
+            cached: true,
         })
         .expect("serialize available");
         assert_eq!(available["status"], "available");
         assert_eq!(available["version"], "0.2.0");
         assert_eq!(available["notes"], "Fixes");
+        assert_eq!(available["size"], 2048);
+        assert_eq!(available["cached"], true);
 
         let current = serde_json::to_value(UpdateCheck::Current).expect("serialize current");
         assert_eq!(current["status"], "current");
@@ -352,6 +433,26 @@ mod tests {
         let unpublished =
             serde_json::to_value(UpdateCheck::Unpublished).expect("serialize unpublished");
         assert_eq!(unpublished["status"], "unpublished");
+    }
+
+    #[test]
+    fn platform_size_reads_only_known_targets() {
+        let manifest = serde_json::json!({
+            "platforms": {
+                "darwin-aarch64": { "size": 1234 },
+                "windows-x86_64": { "signature": "only" }
+            }
+        });
+        assert_eq!(
+            super::platform_size(&manifest, "darwin-aarch64"),
+            Some(1234)
+        );
+        assert_eq!(super::platform_size(&manifest, "windows-x86_64"), None);
+        assert_eq!(super::platform_size(&manifest, "linux-x86_64"), None);
+        assert_eq!(
+            super::platform_size(&serde_json::json!({}), "darwin-aarch64"),
+            None
+        );
     }
 
     #[test]

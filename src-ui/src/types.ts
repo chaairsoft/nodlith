@@ -20,7 +20,13 @@ export type UpdateStatus =
 export type UpdateCheck =
   | { status: "current" }
   | { status: "unpublished" }
-  | { status: "available"; version: string; notes: string };
+  | {
+      status: "available";
+      version: string;
+      notes: string;
+      size: number | null;
+      cached: boolean;
+    };
 
 /** Why an update check or install failed, grouped by what the user can do. */
 export type UpdateFailureReason = "unreachable" | "invalid" | "failed" | "cancelled";

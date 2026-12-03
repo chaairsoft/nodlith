@@ -61,7 +61,7 @@ import {
   resolvePreviewLink,
 } from "./lib/links";
 import { renderMarkdown } from "./lib/markdown";
-import { updateFailure, updateIssueKey } from "./lib/update";
+import { formatReleaseNotes, updateFailure, updateIssueKey } from "./lib/update";
 import { contentQueryReady } from "./lib/search";
 import { restorableFolders, restorableTabs } from "./lib/session";
 import { externalTabAction } from "./lib/watch";
@@ -112,6 +112,7 @@ type Modal =
   | "reset-settings"
   | "updates-welcome"
   | "update-available"
+  | "whats-new"
   | "recovery"
   | null;
 
@@ -363,7 +364,13 @@ const updateChecking = ref(false);
 const updateStatus = ref<UpdateStatus>("idle");
 const updateIssue = ref<UpdateFailureReason | null>(null);
 const updateDetail = ref("");
-const pendingUpdateInfo = ref<{ version: string; notes: string } | null>(null);
+const pendingUpdateInfo = ref<{
+  version: string;
+  notes: string;
+  size: number | null;
+  cached: boolean;
+} | null>(null);
+const whatsNew = ref<{ version: string; notes: string } | null>(null);
 const updateDownloading = ref(false);
 const updateBackground = ref(false);
 const externalConflicts = ref<Set<string>>(new Set());
@@ -515,6 +522,27 @@ function scheduleAutoCheck(delay = 10_000) {
   }, delay);
 }
 
+/** Show the release notes once after an update, then forget them. */
+function revealWhatsNew() {
+  const raw = localStorage.getItem("nodlith.whatsNew");
+  if (!raw) return;
+  localStorage.removeItem("nodlith.whatsNew");
+  try {
+    const data = JSON.parse(raw) as { version?: unknown; notes?: unknown };
+    if (
+      typeof data.version === "string" &&
+      data.version === appVersion.value &&
+      typeof data.notes === "string" &&
+      data.notes.trim()
+    ) {
+      whatsNew.value = { version: data.version, notes: data.notes };
+      modal.value = "whats-new";
+    }
+  } catch {
+    // A stale or corrupted marker is not worth a message.
+  }
+}
+
 async function initUpdater() {
   if (!isTauriRuntime()) return;
   try {
@@ -522,6 +550,7 @@ async function initUpdater() {
   } catch {
     // Keep the compiled-in fallback.
   }
+  revealWhatsNew();
   try {
     updaterSupported.value = await api.updaterReady();
   } catch {
@@ -595,11 +624,26 @@ async function checkForUpdates(manual = false, showDialog = true) {
     }
     if (result.status === "current") {
       updateStatus.value = "current";
+      pendingUpdateInfo.value = null;
+      updateTotalBytes.value = 0;
+      updateDownloadedBytes.value = 0;
       if (manual) setNotice(t("upToDate"), "success");
       return;
     }
-    pendingUpdateInfo.value = { version: result.version, notes: result.notes };
-    updateStatus.value = "available";
+    pendingUpdateInfo.value = {
+      version: result.version,
+      notes: result.notes,
+      size: result.size,
+      cached: result.cached,
+    };
+    if (result.cached) {
+      updateStatus.value = "ready";
+      updateTotalBytes.value = result.size ?? 0;
+      updateDownloadedBytes.value = result.size ?? 0;
+      updateBannerDismissed.value = false;
+    } else {
+      updateStatus.value = "available";
+    }
     if (showDialog) modal.value = "update-available";
   } catch (error) {
     const failed = updateFailure(error);
@@ -621,7 +665,11 @@ const updateBadge = computed(() => {
 });
 
 const updateSizeLabel = computed(() => {
-  const bytes = updateTotalBytes.value || updateDownloadedBytes.value;
+  const bytes =
+    updateTotalBytes.value ||
+    updateDownloadedBytes.value ||
+    pendingUpdateInfo.value?.size ||
+    0;
   return bytes > 0 ? formatBytes(bytes) : "";
 });
 
@@ -730,6 +778,15 @@ async function installDownloadedUpdate() {
   await saveSessionNow();
   await saveRecoveryNow();
   await saveSettingsNow();
+  if (pendingUpdateInfo.value) {
+    localStorage.setItem(
+      "nodlith.whatsNew",
+      JSON.stringify({
+        version: pendingUpdateInfo.value.version,
+        notes: pendingUpdateInfo.value.notes,
+      }),
+    );
+  }
   updateStatus.value = "installing";
   try {
     await api.installDownloaded();
@@ -3523,7 +3580,10 @@ watch([search, paletteMode], () => {
           <p v-if="updateStatus === 'ready'" class="muted">{{ t("updateReadyHint") }}</p>
           <template v-else>
             <p class="muted update-notes">
-              {{ pendingUpdateInfo?.notes || t("noReleaseNotes") }}
+              {{ formatReleaseNotes(pendingUpdateInfo?.notes ?? "") || t("noReleaseNotes") }}
+            </p>
+            <p v-if="updateStatus === 'available' && updateSizeLabel" class="muted">
+              {{ tFormat("updateSize", { size: updateSizeLabel }) }}
             </p>
             <p class="muted">{{ t("updateRestartHint") }}</p>
           </template>
@@ -3575,6 +3635,16 @@ watch([search, paletteMode], () => {
             <button class="primary-button" @click="restoreRecovery">
               {{ t("recoveryRestore") }}
             </button>
+          </div>
+        </template>
+
+        <template v-else-if="modal === 'whats-new'">
+          <h2>{{ tFormat("whatsNewTitle", { version: whatsNew?.version ?? "" }) }}</h2>
+          <p class="muted update-notes">
+            {{ formatReleaseNotes(whatsNew?.notes ?? "") }}
+          </p>
+          <div class="modal-actions">
+            <button class="primary-button" @click="modal = null">{{ t("gotIt") }}</button>
           </div>
         </template>
 

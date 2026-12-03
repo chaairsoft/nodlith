@@ -224,5 +224,8 @@
   "repository": "المستودع",
   "releases": "الإصدارات",
   "reportIssue": "الإبلاغ عن مشكلة",
-  "license": "رخصة MIT"
+  "license": "رخصة MIT",
+  "updateSize": "حجم التنزيل: {size}",
+  "whatsNewTitle": "ما الجديد في Nodlith {version}",
+  "gotIt": "فهمت"
 }
