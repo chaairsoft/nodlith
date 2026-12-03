@@ -58,6 +58,7 @@ import { useEditor } from "./composables/useEditor";
 import { useExplorer } from "./composables/useExplorer";
 import { useVault } from "./composables/useVault";
 import { useAppearance } from "./composables/useAppearance";
+import { useTabs } from "./composables/useTabs";
 import { buildTree } from "./lib/tree";
 import { contentQueryReady } from "./lib/search";
 import type {
@@ -112,7 +113,6 @@ const {
   mode,
   content,
   savedContent,
-  modifiedMillis,
   truncated,
   readOnly,
   backlinks,
@@ -123,8 +123,6 @@ const {
 } = workspace;
 const editorRef = ref<InstanceType<typeof MarkdownEditor> | null>(null);
 const previewBody = ref<HTMLElement | null>(null);
-const draggedTabPath = ref<string | null>(null);
-const tabDropTarget = ref<string | null>(null);
 const {
   toasts,
   notify: setNotice,
@@ -287,6 +285,22 @@ const {
   errorMessage,
   scheduleRecoverySave,
   openNote,
+});
+
+const {
+  draggedTabPath,
+  tabDropTarget,
+  onTabsPointerDown,
+  onTabsClickCapture,
+  closeAllNow,
+  requestCloseAll,
+  saveAllAndCloseAll,
+} = useTabs({
+  workspace,
+  modal,
+  pendingClose,
+  dirtyPaths,
+  saveAllBuffers,
 });
 
 const { saveSessionNow, restoreSession, cancelSessionSave } =
@@ -844,121 +858,6 @@ async function saveAllAndQuit() {
   if (await saveAllBuffers()) {
     await quitApplication();
   }
-}
-
-function closeAllNow() {
-  void api.clearRecovery().catch(() => {});
-  for (const path of Object.keys(buffers)) delete buffers[path];
-  tabs.value = [];
-  active.value = null;
-  content.value = "";
-  savedContent.value = "";
-  modifiedMillis.value = null;
-  truncated.value = false;
-  readOnly.value = false;
-  conflict.value = false;
-  backlinks.value = [];
-  unresolved.value = [];
-  pendingClose.value = null;
-  modal.value = null;
-}
-
-function requestCloseAll() {
-  if (tabs.value.length === 0) return;
-  if (dirtyPaths.value.length > 0) {
-    modal.value = "close-all";
-    return;
-  }
-  closeAllNow();
-}
-
-async function saveAllAndCloseAll() {
-  if (await saveAllBuffers()) {
-    closeAllNow();
-  }
-}
-
-const tabCandidate = ref<{ path: string; x: number; y: number } | null>(null);
-let suppressTabClick = false;
-let suppressTabTimer: number | undefined;
-
-function onTabsPointerDown(event: PointerEvent) {
-  if (event.button !== 0 || event.pointerType === "touch") return;
-  const target = event.target as Element | null;
-  if (target?.closest(".tab-close") || target?.closest(".tab-close-all")) return;
-  const path = target?.closest(".tab")?.getAttribute("data-tab-path");
-  if (!path) return;
-
-  tabCandidate.value = { path, x: event.clientX, y: event.clientY };
-  window.addEventListener("pointermove", onTabPointerMove, { passive: false });
-  window.addEventListener("pointerup", onTabPointerUp);
-  window.addEventListener("pointercancel", onTabPointerCancel);
-}
-
-function onTabPointerMove(event: PointerEvent) {
-  const start = tabCandidate.value;
-  if (!start) return;
-
-  if (!draggedTabPath.value) {
-    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) return;
-    draggedTabPath.value = start.path;
-    document.body.classList.add("pointer-dragging");
-    window.getSelection()?.removeAllRanges();
-  }
-
-  event.preventDefault();
-  const element = document.elementFromPoint(event.clientX, event.clientY);
-  const path = element?.closest(".tab")?.getAttribute("data-tab-path");
-  tabDropTarget.value =
-    path && path !== draggedTabPath.value ? path : null;
-}
-
-function onTabPointerUp() {
-  const source = draggedTabPath.value;
-  const target = tabDropTarget.value;
-  endTabDrag();
-  if (!source) return;
-
-  suppressTabClick = true;
-  window.clearTimeout(suppressTabTimer);
-  suppressTabTimer = window.setTimeout(() => {
-    suppressTabClick = false;
-  }, 350);
-
-  if (target) reorderTabs(source, target);
-}
-
-function onTabPointerCancel() {
-  endTabDrag();
-}
-
-function endTabDrag() {
-  tabCandidate.value = null;
-  draggedTabPath.value = null;
-  tabDropTarget.value = null;
-  document.body.classList.remove("pointer-dragging");
-  window.removeEventListener("pointermove", onTabPointerMove);
-  window.removeEventListener("pointerup", onTabPointerUp);
-  window.removeEventListener("pointercancel", onTabPointerCancel);
-}
-
-function reorderTabs(source: string, target: string) {
-  if (source === target) return;
-  const sourceIndex = tabs.value.findIndex((tab) => tab.path === source);
-  if (sourceIndex === -1) return;
-  const [moved] = tabs.value.splice(sourceIndex, 1);
-  const targetIndex = tabs.value.findIndex((tab) => tab.path === target);
-  if (targetIndex === -1) {
-    tabs.value.push(moved);
-  } else {
-    tabs.value.splice(targetIndex, 0, moved);
-  }
-}
-
-function onTabsClickCapture(event: MouseEvent) {
-  if (!suppressTabClick) return;
-  event.preventDefault();
-  event.stopPropagation();
 }
 
 function openQuickOpen(mode: SearchMode = "files") {
