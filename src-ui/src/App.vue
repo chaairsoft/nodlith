@@ -29,15 +29,12 @@ import Search from "lucide-vue-next/dist/esm/icons/search";
 import Sun from "lucide-vue-next/dist/esm/icons/sun";
 import X from "lucide-vue-next/dist/esm/icons/x";
 import MarkdownEditor from "./components/editor/MarkdownEditor.vue";
-import FolderPicker from "./components/explorer/FolderPicker.vue";
 import GraphView from "./components/graph/GraphView.vue";
 import FolderMap from "./components/graph/FolderMap.vue";
 import EmptyState from "./components/common/EmptyState.vue";
 import AppTitlebar from "./components/layout/AppTitlebar.vue";
-import AboutDialog from "./components/dialogs/AboutDialog.vue";
-import WhatsNewDialog from "./components/dialogs/WhatsNewDialog.vue";
-import RecoveryDialog from "./components/dialogs/RecoveryDialog.vue";
-import UpdateDialog from "./components/dialogs/UpdateDialog.vue";
+import DialogHost from "./components/dialogs/DialogHost.vue";
+import type { DialogName } from "./components/dialogs/types";
 import AppSidebar from "./components/layout/AppSidebar.vue";
 import StatusBar from "./components/layout/StatusBar.vue";
 import InspectorPane from "./components/layout/InspectorPane.vue";
@@ -79,24 +76,7 @@ import type {
 } from "./types";
 
 type View = AppView;
-type Modal =
-  | "about"
-  | "new-note"
-  | "unsaved"
-  | "quit"
-  | "close-all"
-  | "close-vault"
-  | "delete"
-  | "new-folder"
-  | "rename"
-  | "purge"
-  | "empty-trash"
-  | "reset-settings"
-  | "updates-welcome"
-  | "update-available"
-  | "whats-new"
-  | "recovery"
-  | null;
+type Modal = DialogName;
 
 
 const language = ref<Language>(
@@ -805,6 +785,31 @@ async function discardRecovery() {
 
 function requestResetSettings() {
   modal.value = "reset-settings";
+}
+
+/** Cancel a dialog, clearing the state that belongs to it. */
+function cancelModal(which: DialogName) {
+  modal.value = null;
+  switch (which) {
+    case "rename":
+      pendingRename.value = null;
+      break;
+    case "unsaved":
+      pendingClose.value = null;
+      break;
+    case "purge":
+      pendingPurge.value = null;
+      break;
+    case "delete":
+      pendingDelete.value = null;
+      break;
+  }
+}
+
+/** The backdrop closes the dialog but only clears the pending tab close. */
+function closeModalBackdrop() {
+  modal.value = null;
+  pendingClose.value = null;
 }
 
 async function resetSettings() {
@@ -1692,240 +1697,71 @@ watch([search, paletteMode], () => {
 
     <ToastStack :toasts="toasts" :language="language" @dismiss="dismissToast" />
 
-    <div v-if="modal" class="modal-backdrop" @click.self="modal = null; pendingClose = null">
-      <div class="modal" role="dialog" aria-modal="true">
-        <template v-if="modal === 'new-note'">
-          <h2>{{ t("newNote") }}</h2>
-          <label class="modal-label">{{ t("destinationFolder") }}</label>
-          <FolderPicker
-            v-model="newNoteFolderText"
-            :folders="vault?.folders ?? []"
-            :language="language"
-          />
-          <p v-if="!newNoteFolderResolution.error" class="muted path-text">
-            {{ newNoteFolderResolution.absolute || t("vaultRoot") }}
-          </p>
-          <p v-if="newNoteFolderResolution.error" class="error-text">
-            {{ newNoteFolderResolution.error }}
-          </p>
-          <label class="modal-label">{{ t("noteName") }}</label>
-          <input v-model="newNoteName" dir="auto" autofocus @keydown.enter="createNote" />
-          <p v-if="newNoteError" class="error-text">{{ newNoteError }}</p>
-          <div class="modal-actions">
-            <button class="ghost-button" @click="modal = null">{{ t("cancel") }}</button>
-            <button class="primary-button" @click="createNote">{{ t("create") }}</button>
-          </div>
-        </template>
+    <DialogHost
+      :modal="modal"
+      :language="language"
+      :folders="vault?.folders ?? []"
+      :new-note-name="newNoteName"
+      :new-note-folder-text="newNoteFolderText"
+      :new-note-error="newNoteError"
+      :new-note-resolution="newNoteFolderResolution"
+      :new-folder-name="newFolderName"
+      :new-folder-parent-text="newFolderParentText"
+      :new-folder-error="newFolderError"
+      :new-folder-parent-resolution="newFolderParentResolution"
+      :rename-is-dir="Boolean(pendingRename?.isDir)"
+      :rename-name="renameName"
+      :rename-error="renameError"
+      :dirty-any="dirtyAny"
+      :pending-close-title="pendingClose?.title ?? ''"
+      :pending-purge-name="pendingPurge?.name ?? ''"
+      :pending-purge-relative="pendingPurge?.relative ?? ''"
+      :trash-count="trashEntries.length"
+      :pending-delete-name="pendingDelete?.name ?? ''"
+      :pending-delete-is-dir="Boolean(pendingDelete?.isDir)"
+      :pending-delete-relative="pendingDelete?.note?.relative ?? ''"
+      :pending-delete-note-count="pendingDeleteNoteCount"
+      :pending-delete-dirty="pendingDeleteDirty"
+      :dirty-count="dirtyPaths.length"
+      :update-status="updateStatus"
+      :update-version="pendingUpdateInfo?.version ?? ''"
+      :update-notes="pendingUpdateInfo?.notes ?? ''"
+      :update-size-label="updateSizeLabel"
+      :update-download-label="updateDownloadLabel"
+      :update-progress="updateProgress"
+      :recovery-count="recoveryPrompt?.entries.length ?? 0"
+      :whats-new-version="whatsNew?.version ?? ''"
+      :whats-new-notes="whatsNew?.notes ?? ''"
+      :app-version="appVersion"
+      @backdrop="closeModalBackdrop"
+      @cancel="cancelModal"
+      @create-note="createNote"
+      @create-folder="createFolder"
+      @confirm-rename="confirmRename"
+      @confirm-purge="confirmPurge"
+      @confirm-empty-trash="confirmEmptyTrash"
+      @confirm-delete="confirmDelete"
+      @discard-close="discardAndClose"
+      @save-close="savePendingClose"
+      @close-vault-now="closeVaultNow"
+      @save-close-vault="saveAllAndCloseVault"
+      @close-all-now="closeAllNow"
+      @save-close-all="saveAllAndCloseAll"
+      @discard-quit="discardAndQuit"
+      @save-quit="saveAllAndQuit"
+      @reset-settings="resetSettings"
+      @enable-updates="enableUpdateChecks"
+      @decline-updates="declineUpdateChecks"
+      @update-close="modal = null"
+      @update-download="startUpdateDownload"
+      @update-background="continueUpdateInBackground"
+      @update-cancel="cancelDownload"
+      @update-install="installDownloadedUpdate"
+      @recovery-restore="restoreRecovery"
+      @recovery-discard="discardRecovery"
+      @about-open-link="openExternalLink"
+    />
 
-        <template v-else-if="modal === 'new-folder'">
-          <h2>{{ t("newFolder") }}</h2>
-          <label class="modal-label">{{ t("destinationFolder") }}</label>
-          <FolderPicker
-            v-model="newFolderParentText"
-            :folders="vault?.folders ?? []"
-            :language="language"
-          />
-          <p v-if="!newFolderParentResolution.error" class="muted path-text">
-            {{ newFolderParentResolution.absolute || t("vaultRoot") }}
-          </p>
-          <p v-if="newFolderParentResolution.error" class="error-text">
-            {{ newFolderParentResolution.error }}
-          </p>
-          <label class="modal-label">{{ t("folderName") }}</label>
-          <input
-            v-model="newFolderName"
-            dir="auto"
-            autofocus
-            @keydown.enter="createFolder"
-          />
-          <p v-if="newFolderError" class="error-text">{{ newFolderError }}</p>
-          <div class="modal-actions">
-            <button class="ghost-button" @click="modal = null">{{ t("cancel") }}</button>
-            <button class="primary-button" @click="createFolder">{{ t("create") }}</button>
-          </div>
-        </template>
-
-        <template v-else-if="modal === 'rename'">
-          <h2>{{ t("rename") }}</h2>
-          <p class="muted">
-            {{ pendingRename?.isDir ? t("folderName") : t("noteName") }}
-          </p>
-          <input
-            v-model="renameName"
-            dir="auto"
-            autofocus
-            @keydown.enter="confirmRename"
-          />
-          <p v-if="dirtyAny" class="muted">{{ t("renameDirtyHint") }}</p>
-          <p v-if="renameError" class="error-text">{{ renameError }}</p>
-          <div class="modal-actions">
-            <button
-              class="ghost-button"
-              @click="modal = null; pendingRename = null"
-            >
-              {{ t("cancel") }}
-            </button>
-            <button class="primary-button" @click="confirmRename">
-              {{ t("rename") }}
-            </button>
-          </div>
-        </template>
-
-        <template v-else-if="modal === 'unsaved'">
-          <h2>{{ t("unsaved") }}</h2>
-          <p>{{ pendingClose?.title }}</p>
-          <p class="muted">{{ t("quitHint") }}</p>
-          <div class="modal-actions">
-            <button class="ghost-button" @click="modal = null; pendingClose = null">{{ t("cancel") }}</button>
-            <button class="ghost-button danger" @click="discardAndClose">{{ t("discardQuit") }}</button>
-            <button class="primary-button" @click="savePendingClose">{{ t("save") }}</button>
-          </div>
-        </template>
-
-        <template v-else-if="modal === 'purge'">
-          <h2>{{ t("purgeTitle") }}</h2>
-          <p>{{ pendingPurge?.name }}</p>
-          <p class="muted path-text">{{ pendingPurge?.relative }}</p>
-          <p class="muted">{{ t("purgeHint") }}</p>
-          <div class="modal-actions">
-            <button class="ghost-button" @click="modal = null; pendingPurge = null">
-              {{ t("cancel") }}
-            </button>
-            <button class="ghost-button danger" @click="confirmPurge">
-              {{ t("deleteForever") }}
-            </button>
-          </div>
-        </template>
-
-        <template v-else-if="modal === 'empty-trash'">
-          <h2>{{ t("emptyTrashTitle") }}</h2>
-          <p>{{ tFormat("emptyTrashHint", { count: trashEntries.length }) }}</p>
-          <div class="modal-actions">
-            <button class="ghost-button" @click="modal = null">{{ t("cancel") }}</button>
-            <button class="ghost-button danger" @click="confirmEmptyTrash">
-              {{ t("emptyTrash") }}
-            </button>
-          </div>
-        </template>
-
-        <template v-else-if="modal === 'delete'">
-          <h2>
-            {{ pendingDelete?.isDir ? t("deleteFolderTitle") : t("deleteNoteTitle") }}
-          </h2>
-          <p>{{ pendingDelete?.name }}</p>
-          <p v-if="pendingDelete?.isDir" class="muted">
-            {{ tFormat("deleteFolderHint", { count: pendingDeleteNoteCount }) }}
-          </p>
-          <template v-else>
-            <p class="muted path-text">{{ pendingDelete?.note?.relative }}</p>
-            <p class="muted">{{ t("deleteNoteHint") }}</p>
-          </template>
-          <p v-if="pendingDeleteDirty" class="error-text">{{ t("unsaved") }}</p>
-          <div class="modal-actions">
-            <button class="ghost-button" @click="modal = null; pendingDelete = null">
-              {{ t("cancel") }}
-            </button>
-            <button class="ghost-button danger" @click="confirmDelete">
-              {{ pendingDelete?.isDir ? t("deleteFolderAction") : t("deleteAction") }}
-            </button>
-          </div>
-        </template>
-
-        <template v-else-if="modal === 'close-vault'">
-          <h2>{{ t("closeVault") }}</h2>
-          <p>{{ tFormat("closeVaultUnsaved", { count: dirtyPaths.length }) }}</p>
-          <p class="muted">{{ t("closeVaultHint") }}</p>
-          <div class="modal-actions">
-            <button class="ghost-button" @click="modal = null">{{ t("cancel") }}</button>
-            <button class="ghost-button danger" @click="closeVaultNow">
-              {{ t("discardAndCloseVault") }}
-            </button>
-            <button class="primary-button" @click="saveAllAndCloseVault">
-              {{ t("saveAllCloseVault") }}
-            </button>
-          </div>
-        </template>
-
-        <template v-else-if="modal === 'close-all'">
-          <h2>{{ t("closeAll") }}</h2>
-          <p>{{ tFormat("closeAllUnsaved", { count: dirtyPaths.length }) }}</p>
-          <p class="muted">{{ t("closeAllHint") }}</p>
-          <div class="modal-actions">
-            <button class="ghost-button" @click="modal = null">{{ t("cancel") }}</button>
-            <button class="ghost-button danger" @click="closeAllNow">{{ t("discardAll") }}</button>
-            <button class="primary-button" @click="saveAllAndCloseAll">{{ t("saveAllClose") }}</button>
-          </div>
-        </template>
-
-        <template v-else-if="modal === 'quit'">
-          <h2>{{ t("quitTitle") }}</h2>
-          <p>{{ dirtyPaths.length }} {{ t("unsaved") }}</p>
-          <p class="muted">{{ t("quitHint") }}</p>
-          <div class="modal-actions">
-            <button class="ghost-button" @click="modal = null">{{ t("cancel") }}</button>
-            <button class="ghost-button danger" @click="discardAndQuit">{{ t("discardQuit") }}</button>
-            <button class="primary-button" @click="saveAllAndQuit">{{ t("saveAllQuit") }}</button>
-          </div>
-        </template>
-
-        <template v-else-if="modal === 'reset-settings'">
-          <h2>{{ t("resetSettings") }}</h2>
-          <p class="muted">{{ t("resetSettingsHint") }}</p>
-          <div class="modal-actions">
-            <button class="ghost-button" @click="modal = null">{{ t("cancel") }}</button>
-            <button class="ghost-button danger" @click="resetSettings">{{ t("reset") }}</button>
-          </div>
-        </template>
-
-        <template v-else-if="modal === 'updates-welcome'">
-          <h2>{{ t("updateWelcomeTitle") }}</h2>
-          <p class="muted">{{ t("updateWelcomeBody") }}</p>
-          <div class="modal-actions">
-            <button class="ghost-button" @click="declineUpdateChecks">{{ t("notNow") }}</button>
-            <button class="primary-button" @click="enableUpdateChecks">{{ t("enable") }}</button>
-          </div>
-        </template>
-
-        <UpdateDialog
-          v-else-if="modal === 'update-available'"
-          :language="language"
-          :status="updateStatus"
-          :version="pendingUpdateInfo?.version ?? ''"
-          :notes="pendingUpdateInfo?.notes ?? ''"
-          :size-label="updateSizeLabel"
-          :download-label="updateDownloadLabel"
-          :progress="updateProgress"
-          @close="modal = null"
-          @download="startUpdateDownload"
-          @background="continueUpdateInBackground"
-          @cancel="cancelDownload"
-          @install="installDownloadedUpdate"
-        />
-        <RecoveryDialog
-          v-else-if="modal === 'recovery'"
-          :language="language"
-          :count="recoveryPrompt?.entries.length ?? 0"
-          @restore="restoreRecovery"
-          @discard="discardRecovery"
-        />
-
-        <WhatsNewDialog
-          v-else-if="modal === 'whats-new'"
-          :language="language"
-          :version="whatsNew?.version ?? ''"
-          :notes="whatsNew?.notes ?? ''"
-          @close="modal = null"
-        />
-
-        <AboutDialog
-          v-else-if="modal === 'about'"
-          :language="language"
-          :version="appVersion"
-          @close="modal = null"
-          @open-link="openExternalLink"
-        />
-      </div>
-    </div>
   </div>
 </template>
 

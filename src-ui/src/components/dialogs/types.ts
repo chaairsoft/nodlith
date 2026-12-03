@@ -1,0 +1,18 @@
+export type DialogName =
+  | "about"
+  | "new-note"
+  | "unsaved"
+  | "quit"
+  | "close-all"
+  | "close-vault"
+  | "delete"
+  | "new-folder"
+  | "rename"
+  | "purge"
+  | "empty-trash"
+  | "reset-settings"
+  | "updates-welcome"
+  | "update-available"
+  | "whats-new"
+  | "recovery"
+  | null;
