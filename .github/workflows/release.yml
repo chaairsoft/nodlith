@@ -202,6 +202,26 @@ jobs:
           pathlib.Path("release-notes.md").write_text(notes + "\n", encoding="utf-8")
           print(notes)
           PY
+          version="${TAG#v}"
+          cp release-notes.md release-body.md
+          {
+            echo
+            echo "---"
+            echo
+            echo "### Download"
+            echo
+            echo "| System | File |"
+            echo "| --- | --- |"
+            printf '| Linux, Debian/Ubuntu | `Nodlith_%s_amd64.deb` |\n' "$version"
+            printf '| Linux, any distribution | `Nodlith_%s_amd64.AppImage` |\n' "$version"
+            printf '| Windows 10/11, 64-bit | `Nodlith_%s_x64-setup.exe` |\n' "$version"
+            printf '| macOS, Apple Silicon | `Nodlith_%s_aarch64.dmg` |\n' "$version"
+            printf '| macOS, Intel | `Nodlith_%s_x64.dmg` |\n' "$version"
+            echo
+            echo "Files ending in .sig, .app.tar.gz, and latest.json belong to the"
+            echo "automatic updater; they are not installers."
+          } >> release-body.md
+          cat release-body.md
 
       - name: Build updater manifest
         env:
@@ -278,9 +298,9 @@ jobs:
           tag="${{ github.ref_name }}"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" release-assets/* --clobber
-            gh release edit "$tag" --notes-file release-notes.md
+            gh release edit "$tag" --notes-file release-body.md
           else
-            args=(--title "Nodlith ${tag#v}" --notes-file release-notes.md)
+            args=(--title "Nodlith ${tag#v}" --notes-file release-body.md)
             case "$tag" in
               *-*) args+=(--prerelease) ;;
             esac
