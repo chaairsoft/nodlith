@@ -353,6 +353,39 @@
   font-size: 18px;
 }
 
+.about-version {
+  margin: 0;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.about-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  color: var(--text);
+}
+
+.about-meta {
+  margin: 0;
+  font-size: 12px;
+}
+
 .modal-label {
   color: var(--text-muted);
   font-size: 12px;

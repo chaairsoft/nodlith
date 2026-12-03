@@ -216,5 +216,13 @@
   "updateReadyBannerTitle": "التحديث جاهز للتثبيت",
   "updateReadyBannerBody": "نُزّل Nodlith {version} وتحقّق من سلامته.",
   "restartNow": "إعادة التشغيل الآن",
-  "later": "لاحقًا"
+  "later": "لاحقًا",
+  "aboutVersion": "الإصدار {version}",
+  "aboutPrivacy": "لا حسابات، ولا تتبّع، وملاحظاتك تبقى على هذا الجهاز.",
+  "aboutDeveloper": "طُوّر بواسطة {developer}",
+  "aboutCopyright": "© 2026 مساهمو Nodlith",
+  "repository": "المستودع",
+  "releases": "الإصدارات",
+  "reportIssue": "الإبلاغ عن مشكلة",
+  "license": "رخصة MIT"
 }

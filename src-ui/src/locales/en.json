@@ -216,5 +216,13 @@
   "updateReadyBannerTitle": "Update ready to install",
   "updateReadyBannerBody": "Nodlith {version} is downloaded and verified.",
   "restartNow": "Restart now",
-  "later": "Later"
+  "later": "Later",
+  "aboutVersion": "Version {version}",
+  "aboutPrivacy": "No accounts, no telemetry, and your notes stay on this device.",
+  "aboutDeveloper": "Developed by {developer}",
+  "aboutCopyright": "© 2026 Nodlith contributors",
+  "repository": "Repository",
+  "releases": "Releases",
+  "reportIssue": "Report an issue",
+  "license": "MIT License"
 }
