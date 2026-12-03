@@ -29,7 +29,6 @@ import Search from "lucide-vue-next/dist/esm/icons/search";
 import Sun from "lucide-vue-next/dist/esm/icons/sun";
 import X from "lucide-vue-next/dist/esm/icons/x";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import MarkdownEditor from "./components/editor/MarkdownEditor.vue";
 import FolderPicker from "./components/explorer/FolderPicker.vue";
 import GraphView from "./components/graph/GraphView.vue";
@@ -59,15 +58,10 @@ import { useViews } from "./composables/useViews";
 import { createWorkspace, type Workspace } from "./workspace";
 import { useSettings } from "./composables/useSettings";
 import { useNotes } from "./composables/useNotes";
+import { useEditor } from "./composables/useEditor";
 import { ancestorsOf, buildTree, rootDirectories } from "./lib/tree";
 import type { TreeNode as TreeNodeData } from "./lib/tree";
-import {
-  imageMimeType,
-  normalizeRelative,
-  resolveMediaRelative,
-  resolvePreviewLink,
-} from "./lib/links";
-import { renderMarkdown } from "./lib/markdown";
+import { normalizeRelative } from "./lib/links";
 import { contentQueryReady } from "./lib/search";
 import { externalTabAction } from "./lib/watch";
 import { resolveTheme } from "./lib/theme";
@@ -75,7 +69,6 @@ import { translate, translateFormat, type MessageKey } from "./lib/i18n";
 import type {
   AppError,
   Language,
-  NoteContent,
   NoteMeta,
   AppView,
   FontOption,
@@ -196,6 +189,7 @@ const {
   noteModes,
 } = workspace;
 const editorRef = ref<InstanceType<typeof MarkdownEditor> | null>(null);
+const previewBody = ref<HTMLElement | null>(null);
 const draggedTabPath = ref<string | null>(null);
 const tabDropTarget = ref<string | null>(null);
 const loading = ref(false);
@@ -233,11 +227,6 @@ let recoveryChecked = false;
 let autosaveNotified = false;
 let unlistenVault: (() => void) | null = null;
 
-const html = computed(() => renderMarkdown(content.value));
-const previewBody = ref<HTMLElement | null>(null);
-const mediaUrls = new Map<string, string>();
-let mediaGeneration = 0;
-let mediaNotePath: string | null = null;
 const dirty = computed(() => {
   if (!active.value) return false;
   const buffer = buffers[active.value.path];
@@ -278,11 +267,37 @@ const autosaveSeconds = ref(0);
 const updatePrompted = ref(false);
 const lastUpdateCheck = ref<number | null>(null);
 const whatsNew = ref<{ version: string; notes: string } | null>(null);
-const externalConflicts = ref<Set<string>>(new Set());
-const missingTabs = ref<Set<string>>(new Set());
 const dataBusy = ref(false);
 const recoveryPrompt = ref<Recovery | null>(null);
-const autosaveBlocked = new Set<string>();
+
+const {
+  html,
+  externalConflicts,
+  missingTabs,
+  autosaveBlocked,
+  activeExternal,
+  openNote,
+  openExternalLink,
+  onPreviewClick,
+  toggleMode,
+  reloadTabFromDisk,
+  reloadActiveFromDisk,
+  keepMyVersion,
+  keepEditingMissing,
+  releaseMediaUrls,
+} = useEditor({
+  workspace,
+  lastMode,
+  view,
+  previewBody,
+  isTauri: isTauriRuntime,
+  notify: setNotice,
+  t,
+  tFormat,
+  errorMessage,
+  absoluteVaultPath,
+  save: (force = false) => save(force),
+});
 
 const {
   saveBuffer,
@@ -506,29 +521,6 @@ function scheduleVaultRefresh() {
   }, 500);
 }
 
-async function reloadTabFromDisk(tab: NoteMeta) {
-  const buffer = buffers[tab.path];
-  if (!buffer) return;
-  try {
-    const loaded = await api.readNote(tab.path);
-    buffer.content = loaded.content;
-    buffer.saved = loaded.content;
-    buffer.modifiedMillis = loaded.modifiedMillis;
-    buffer.truncated = loaded.truncated;
-    buffer.readOnly = loaded.readOnly;
-    if (active.value?.path === tab.path) {
-      content.value = loaded.content;
-      savedContent.value = loaded.content;
-      modifiedMillis.value = loaded.modifiedMillis;
-      truncated.value = loaded.truncated;
-      readOnly.value = loaded.readOnly;
-      if (loaded.readOnly) mode.value = "preview";
-    }
-  } catch {
-    // The file may have vanished between the event and the read.
-  }
-}
-
 /** React to a change made outside the app. */
 async function onVaultChanged(change: VaultChange) {
   // Modified notes we already know about do not need a full rescan; only new or
@@ -561,38 +553,6 @@ async function onVaultChanged(change: VaultChange) {
     externalConflicts.value = markTab(externalConflicts.value, tab.path, false);
     await reloadTabFromDisk(tab);
   }
-}
-
-const activeExternal = computed<"conflict" | "missing" | null>(() => {
-  const note = active.value;
-  if (!note) return null;
-  if (missingTabs.value.has(note.path)) return "missing";
-  if (externalConflicts.value.has(note.path)) return "conflict";
-  return null;
-});
-
-function reloadActiveFromDisk() {
-  const note = active.value;
-  if (!note) return;
-  externalConflicts.value = markTab(externalConflicts.value, note.path, false);
-  autosaveBlocked.delete(note.path);
-  void reloadTabFromDisk(note);
-}
-
-async function keepMyVersion() {
-  const note = active.value;
-  if (!note) return;
-  const saved = await save(true);
-  if (saved) {
-    externalConflicts.value = markTab(externalConflicts.value, note.path, false);
-    autosaveBlocked.delete(note.path);
-  }
-}
-
-function keepEditingMissing() {
-  const note = active.value;
-  if (!note) return;
-  missingTabs.value = markTab(missingTabs.value, note.path, false);
 }
 
 async function exportVaultArchive() {
@@ -929,205 +889,6 @@ async function pickVault() {
     setNotice(errorMessage(error), "error");
   }
 }
-
-async function openNote(note: NoteMeta) {
-  try {
-    let buffer = buffers[note.path];
-    if (!buffer) {
-      const loaded: NoteContent = await api.readNote(note.path);
-      buffer = {
-        content: loaded.content,
-        saved: loaded.content,
-        modifiedMillis: loaded.modifiedMillis,
-        truncated: loaded.truncated,
-        readOnly: loaded.readOnly,
-        mode: loaded.readOnly
-          ? "preview"
-          : (noteModes[note.path] ?? lastMode.value),
-      };
-      buffers[note.path] = buffer;
-    }
-    active.value = note;
-    content.value = buffer.content;
-    savedContent.value = buffer.saved;
-    modifiedMillis.value = buffer.modifiedMillis;
-    truncated.value = buffer.truncated;
-    readOnly.value = buffer.readOnly;
-    mode.value = buffer.readOnly ? "preview" : buffer.mode;
-    conflict.value = false;
-    view.value = "notes";
-    if (!tabs.value.some((tab) => tab.path === note.path)) {
-      tabs.value.push(note);
-    }
-    backlinks.value = await api.backlinks(note.path);
-    unresolved.value = await api.unresolvedLinks(note.path);
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
-}
-
-function releaseMediaUrls() {
-  for (const url of mediaUrls.values()) URL.revokeObjectURL(url);
-  mediaUrls.clear();
-}
-
-/**
- * Turn vault-relative `<img src>` values into object URLs by reading the bytes
- * through the Rust command. Markdown is untrusted note content, so the backend
- * resolves every path inside the open vault and the renderer only rewrites
- * sources that stayed relative.
- */
-async function hydratePreviewMedia() {
-  if (!isTauriRuntime()) return;
-  const note = active.value;
-  const body = previewBody.value;
-  if (!note || !body) return;
-  if (mode.value === "edit" && !readOnly.value) return;
-
-  if (mediaNotePath !== note.path) {
-    mediaNotePath = note.path;
-    releaseMediaUrls();
-  }
-
-  const generation = ++mediaGeneration;
-  for (const image of body.querySelectorAll<HTMLImageElement>("img")) {
-    const relative = resolveMediaRelative(
-      note.relative,
-      image.getAttribute("src") ?? "",
-    );
-    if (!relative) continue;
-
-    const absolute = absoluteVaultPath(relative);
-    const cached = mediaUrls.get(absolute);
-    if (cached) {
-      image.src = cached;
-      continue;
-    }
-
-    try {
-      const bytes = await api.readMedia(absolute);
-      if (generation !== mediaGeneration || !image.isConnected) return;
-      const url = URL.createObjectURL(
-        new Blob([bytes], { type: imageMimeType(relative) }),
-      );
-      mediaUrls.set(absolute, url);
-      image.src = url;
-    } catch {
-      if (generation !== mediaGeneration) return;
-      image.classList.add("media-missing");
-      image.title = t("imageMissing");
-    }
-  }
-}
-
-watch(
-  [html, mode, () => active.value?.path],
-  () => {
-    if (!active.value) {
-      mediaNotePath = null;
-      releaseMediaUrls();
-      return;
-    }
-    void hydratePreviewMedia();
-  },
-  { flush: "post" },
-);
-
-async function openExternalLink(href: string) {
-  if (isTauriRuntime()) {
-    try {
-      await openUrl(href);
-    } catch {
-      setNotice(t("linkOpenFailed"), "error");
-    }
-    return;
-  }
-  window.open(href, "_blank", "noopener,noreferrer");
-}
-
-function scrollToHeading(heading: string) {
-  const body = previewBody.value;
-  const wanted = heading.trim().toLowerCase();
-  if (!body || !wanted) return;
-  const headings = body.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6");
-  for (const element of headings) {
-    if ((element.textContent ?? "").trim().toLowerCase() === wanted) {
-      element.scrollIntoView({ block: "start", behavior: "smooth" });
-      return;
-    }
-  }
-}
-
-async function openNoteAt(note: NoteMeta, heading: string) {
-  await openNote(note);
-  if (heading) {
-    await nextTick();
-    scrollToHeading(heading);
-  }
-}
-
-/**
- * Resolve clicks on rendered Markdown: wiki links, links to other notes, and
- * external URLs. The preview is untrusted note content, so every click is
- * intercepted and only known link kinds are followed.
- */
-async function onPreviewClick(event: MouseEvent) {
-  const anchor = (event.target as Element | null)?.closest("a");
-  if (!anchor) return;
-
-  const wiki = anchor.getAttribute("data-wikilink");
-  const href = anchor.getAttribute("href") ?? "";
-  if (!wiki && !href) return;
-  event.preventDefault();
-  event.stopPropagation();
-
-  const action = resolvePreviewLink(
-    href,
-    wiki,
-    active.value?.relative ?? "",
-    notes.value,
-  );
-
-  switch (action.kind) {
-    case "blocked":
-      setNotice(t("linkBlocked"), "warning");
-      return;
-    case "external":
-      await openExternalLink(action.href);
-      return;
-    case "heading":
-      scrollToHeading(action.heading);
-      return;
-    case "unresolved":
-      setNotice(tFormat("linkUnresolved", { target: action.target }), "warning");
-      return;
-    case "note":
-      if (action.ambiguous) {
-        setNotice(
-          tFormat("linkAmbiguous", { target: action.note.title }),
-          "info",
-        );
-      }
-      await openNoteAt(action.note, action.heading);
-      return;
-  }
-}
-
-function toggleMode() {
-  if (!active.value || readOnly.value) return;
-  const next = mode.value === "edit" ? "preview" : "edit";
-  mode.value = next;
-  lastMode.value = next;
-  noteModes[active.value.path] = next;
-  const buffer = buffers[active.value.path];
-  if (buffer) buffer.mode = next;
-}
-
-watch(content, (value) => {
-  if (active.value && buffers[active.value.path]) {
-    buffers[active.value.path].content = value;
-  }
-});
 
 async function saveAllAndQuit() {
   if (await saveAllBuffers()) {
