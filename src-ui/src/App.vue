@@ -54,6 +54,7 @@ import { useUpdater } from "./composables/useUpdater";
 import { useToasts } from "./composables/useToasts";
 import { useSession } from "./composables/useSession";
 import { useWindowChrome } from "./composables/useWindowChrome";
+import { usePanelResize } from "./composables/usePanelResize";
 import { ancestorsOf, buildTree, rootDirectories } from "./lib/tree";
 import type { TreeNode as TreeNodeData } from "./lib/tree";
 import {
@@ -453,6 +454,8 @@ const {
   saveRecovery: saveRecoveryNow,
   saveSettings: saveSettingsNow,
 });
+
+const { beginResize } = usePanelResize({ sidebarWidth, inspectorWidth, dir });
 
 function currentSettings(): UiSettings {
   return {
@@ -2184,36 +2187,6 @@ function openQuickResult(note: NoteMeta) {
 
 function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-}
-
-function beginResize(kind: "sidebar" | "inspector", event: PointerEvent) {
-  event.preventDefault();
-  const startX = event.clientX;
-  const startWidth = kind === "sidebar" ? sidebarWidth.value : inspectorWidth.value;
-  const sign =
-    kind === "sidebar"
-      ? dir.value === "rtl"
-        ? -1
-        : 1
-      : dir.value === "rtl"
-        ? 1
-        : -1;
-  const move = (moveEvent: PointerEvent) => {
-    const width = startWidth + (moveEvent.clientX - startX) * sign;
-    if (kind === "sidebar") {
-      sidebarWidth.value = Math.min(380, Math.max(200, width));
-    } else {
-      inspectorWidth.value = Math.min(420, Math.max(220, width));
-    }
-  };
-  const end = () => {
-    window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", end);
-    localStorage.setItem("nodlith.sidebarWidth", String(sidebarWidth.value));
-    localStorage.setItem("nodlith.inspectorWidth", String(inspectorWidth.value));
-  };
-  window.addEventListener("pointermove", move);
-  window.addEventListener("pointerup", end, { once: true });
 }
 
 function editorHasFocus(): boolean {
