@@ -6,6 +6,13 @@ in-app update dialog displays.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-03
+
+### Changed
+
+- Release builds compile faster. Nothing changes in the application, the update
+  signatures, or the files offered for download.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added
