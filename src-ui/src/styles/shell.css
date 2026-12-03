@@ -47,6 +47,28 @@
   height: 100%;
 }
 
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--accent);
+  font-size: 12px;
+}
+
+.update-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.update-banner-actions {
+  display: flex;
+  gap: 6px;
+}
+
 /* macOS keeps its own traffic lights over the title bar (titleBarStyle
    Overlay), so reserve their corner and hide the custom buttons. The physical
    left padding stays on the left in right-to-left layouts. */

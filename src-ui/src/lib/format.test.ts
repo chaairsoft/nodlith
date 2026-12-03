@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { insertLink, toggleInlineFormat } from "./format";
+import { formatBytes, insertLink, toggleInlineFormat } from "./format";
 
 describe("toggleInlineFormat", () => {
   it("wraps the selection and keeps it selected", () => {
@@ -55,5 +55,25 @@ describe("insertLink", () => {
     const edit = insertLink("", 0, 0);
     expect(edit.text).toBe("[text](url)");
     expect(edit.selectionStart).toBe(7);
+  });
+});
+
+describe("formatBytes", () => {
+  it("keeps small sizes in kilobytes", () => {
+    expect(formatBytes(0)).toBe("0 KB");
+    expect(formatBytes(980 * 1024)).toBe("980 KB");
+  });
+
+  it("uses one decimal for values under a hundred", () => {
+    expect(formatBytes(45.2 * 1024 * 1024)).toBe("45.2 MB");
+    expect(formatBytes(9.5 * 1024 * 1024)).toBe("9.5 MB");
+  });
+
+  it("drops the decimal for large values", () => {
+    expect(formatBytes(512 * 1024 * 1024)).toBe("512 MB");
+  });
+
+  it("handles bytes below one kilobyte", () => {
+    expect(formatBytes(512)).toBe("512 B");
   });
 });

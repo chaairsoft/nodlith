@@ -50,6 +50,7 @@ import SettingsView from "./components/views/SettingsView.vue";
 import QuickOpenPalette from "./components/overlays/QuickOpenPalette.vue";
 import ToastStack from "./components/overlays/ToastStack.vue";
 import { api } from "./api";
+import { formatBytes } from "./lib/format";
 import { ancestorsOf, buildTree, rootDirectories } from "./lib/tree";
 import type { TreeNode as TreeNodeData } from "./lib/tree";
 import { pushToast, removeToast, toastDuration } from "./lib/toasts";
@@ -60,7 +61,7 @@ import {
   resolvePreviewLink,
 } from "./lib/links";
 import { renderMarkdown } from "./lib/markdown";
-import { updateFailure, updateIssueKey } from "./lib/update";
+import { formatReleaseNotes, updateFailure, updateIssueKey } from "./lib/update";
 import { contentQueryReady } from "./lib/search";
 import { restorableFolders, restorableTabs } from "./lib/session";
 import { externalTabAction } from "./lib/watch";
@@ -111,6 +112,7 @@ type Modal =
   | "reset-settings"
   | "updates-welcome"
   | "update-available"
+  | "whats-new"
   | "recovery"
   | null;
 
@@ -352,7 +354,7 @@ const noteFontFamily = computed(
 );
 
 const settingsLoaded = ref(false);
-const appVersion = ref("0.3.1");
+const appVersion = ref("0.4.0");
 const updaterSupported = ref(false);
 const updateMode = ref<UpdateMode>("off");
 const autosaveSeconds = ref(0);
@@ -362,7 +364,13 @@ const updateChecking = ref(false);
 const updateStatus = ref<UpdateStatus>("idle");
 const updateIssue = ref<UpdateFailureReason | null>(null);
 const updateDetail = ref("");
-const pendingUpdateInfo = ref<{ version: string; notes: string } | null>(null);
+const pendingUpdateInfo = ref<{
+  version: string;
+  notes: string;
+  size: number | null;
+  cached: boolean;
+} | null>(null);
+const whatsNew = ref<{ version: string; notes: string } | null>(null);
 const updateDownloading = ref(false);
 const updateBackground = ref(false);
 const externalConflicts = ref<Set<string>>(new Set());
@@ -371,6 +379,9 @@ const dataBusy = ref(false);
 const recoveryPrompt = ref<Recovery | null>(null);
 const autosaveBlocked = new Set<string>();
 const updateProgress = ref(0);
+const updateDownloadedBytes = ref(0);
+const updateTotalBytes = ref(0);
+const updateBannerDismissed = ref(false);
 let autoCheckTimer: number | undefined;
 let settingsTimer: number | undefined;
 
@@ -511,6 +522,27 @@ function scheduleAutoCheck(delay = 10_000) {
   }, delay);
 }
 
+/** Show the release notes once after an update, then forget them. */
+function revealWhatsNew() {
+  const raw = localStorage.getItem("nodlith.whatsNew");
+  if (!raw) return;
+  localStorage.removeItem("nodlith.whatsNew");
+  try {
+    const data = JSON.parse(raw) as { version?: unknown; notes?: unknown };
+    if (
+      typeof data.version === "string" &&
+      data.version === appVersion.value &&
+      typeof data.notes === "string" &&
+      data.notes.trim()
+    ) {
+      whatsNew.value = { version: data.version, notes: data.notes };
+      modal.value = "whats-new";
+    }
+  } catch {
+    // A stale or corrupted marker is not worth a message.
+  }
+}
+
 async function initUpdater() {
   if (!isTauriRuntime()) return;
   try {
@@ -518,6 +550,7 @@ async function initUpdater() {
   } catch {
     // Keep the compiled-in fallback.
   }
+  revealWhatsNew();
   try {
     updaterSupported.value = await api.updaterReady();
   } catch {
@@ -591,11 +624,26 @@ async function checkForUpdates(manual = false, showDialog = true) {
     }
     if (result.status === "current") {
       updateStatus.value = "current";
+      pendingUpdateInfo.value = null;
+      updateTotalBytes.value = 0;
+      updateDownloadedBytes.value = 0;
       if (manual) setNotice(t("upToDate"), "success");
       return;
     }
-    pendingUpdateInfo.value = { version: result.version, notes: result.notes };
-    updateStatus.value = "available";
+    pendingUpdateInfo.value = {
+      version: result.version,
+      notes: result.notes,
+      size: result.size,
+      cached: result.cached,
+    };
+    if (result.cached) {
+      updateStatus.value = "ready";
+      updateTotalBytes.value = result.size ?? 0;
+      updateDownloadedBytes.value = result.size ?? 0;
+      updateBannerDismissed.value = false;
+    } else {
+      updateStatus.value = "available";
+    }
     if (showDialog) modal.value = "update-available";
   } catch (error) {
     const failed = updateFailure(error);
@@ -614,6 +662,28 @@ const updateBadge = computed(() => {
   }
   if (updateStatus.value === "ready") return t("updateReadyBadge");
   return "";
+});
+
+const updateSizeLabel = computed(() => {
+  const bytes =
+    updateTotalBytes.value ||
+    updateDownloadedBytes.value ||
+    pendingUpdateInfo.value?.size ||
+    0;
+  return bytes > 0 ? formatBytes(bytes) : "";
+});
+
+const updateDownloadLabel = computed(() => {
+  if (updateDownloadedBytes.value === 0) return t("preparingDownload");
+  const downloaded = formatBytes(updateDownloadedBytes.value);
+  if (updateTotalBytes.value > 0) {
+    return tFormat("downloadingUpdateBytes", {
+      downloaded,
+      total: formatBytes(updateTotalBytes.value),
+      percent: updateProgress.value,
+    });
+  }
+  return tFormat("downloadingUpdateUnknown", { downloaded });
 });
 
 function openUpdateDialog() {
@@ -640,6 +710,9 @@ async function startUpdateDownload() {
   updateStatus.value = "downloading";
   updateDownloading.value = true;
   updateProgress.value = 0;
+  updateDownloadedBytes.value = 0;
+  updateTotalBytes.value = 0;
+  updateBannerDismissed.value = false;
 
   let downloaded = 0;
   let total = 0;
@@ -649,22 +722,25 @@ async function startUpdateDownload() {
       downloaded = 0;
       total = event.contentLength ?? 0;
       updateProgress.value = 0;
+      updateDownloadedBytes.value = 0;
+      updateTotalBytes.value = total;
     } else if (event.event === "progress") {
       downloaded += event.chunkLength;
+      updateDownloadedBytes.value = downloaded;
       if (total > 0) {
         updateProgress.value = Math.min(99, Math.round((downloaded / total) * 100));
       }
     } else {
       updateProgress.value = 100;
+      if (total > 0) updateDownloadedBytes.value = total;
     }
   };
 
   try {
     await api.downloadUpdate(channel);
     updateStatus.value = "ready";
-    if (updateBackground.value) {
-      setNotice(t("updateReadyNotice"), "success");
-    } else {
+    updateBannerDismissed.value = false;
+    if (!updateBackground.value) {
       modal.value = "update-available";
     }
   } catch (error) {
@@ -673,6 +749,8 @@ async function startUpdateDownload() {
       updateStatus.value = "idle";
       pendingUpdateInfo.value = null;
       updateBackground.value = false;
+      updateDownloadedBytes.value = 0;
+      updateTotalBytes.value = 0;
       setNotice(t("updateCancelled"), "warning");
       void checkForUpdates(false, false);
       return;
@@ -695,6 +773,20 @@ async function cancelDownload() {
 }
 
 async function installDownloadedUpdate() {
+  // An update relaunches the app, so it must not carry unsaved work away.
+  if (dirtyPaths.value.length > 0 && !(await saveAllBuffers())) return;
+  await saveSessionNow();
+  await saveRecoveryNow();
+  await saveSettingsNow();
+  if (pendingUpdateInfo.value) {
+    localStorage.setItem(
+      "nodlith.whatsNew",
+      JSON.stringify({
+        version: pendingUpdateInfo.value.version,
+        notes: pendingUpdateInfo.value.notes,
+      }),
+    );
+  }
   updateStatus.value = "installing";
   try {
     await api.installDownloaded();
@@ -2843,6 +2935,27 @@ watch([search, paletteMode], () => {
       </button>
     </div>
 
+    <div
+      v-if="updateStatus === 'ready' && !updateBannerDismissed"
+      class="update-banner"
+      role="status"
+    >
+      <div class="update-banner-text">
+        <strong>{{ t("updateReadyBannerTitle") }}</strong>
+        <span>
+          {{ tFormat("updateReadyBannerBody", { version: pendingUpdateInfo?.version ?? "" }) }}
+        </span>
+      </div>
+      <div class="update-banner-actions">
+        <button class="ghost-button" @click="updateBannerDismissed = true">
+          {{ t("later") }}
+        </button>
+        <button class="primary-button" @click="installDownloadedUpdate">
+          {{ t("restartNow") }}
+        </button>
+      </div>
+    </div>
+
     <div class="body">
       <AppSidebar
         v-if="sidebarOpen"
@@ -3202,6 +3315,7 @@ watch([search, paletteMode], () => {
       :theme-label="effectiveTheme === 'dark' ? t('dark') : t('light')"
       :version="appVersion"
       :update-label="updateBadge"
+      :update-ready="updateStatus === 'ready'"
       @open-updates="openUpdateDialog"
     />
 
@@ -3466,7 +3580,10 @@ watch([search, paletteMode], () => {
           <p v-if="updateStatus === 'ready'" class="muted">{{ t("updateReadyHint") }}</p>
           <template v-else>
             <p class="muted update-notes">
-              {{ pendingUpdateInfo?.notes || t("noReleaseNotes") }}
+              {{ formatReleaseNotes(pendingUpdateInfo?.notes ?? "") || t("noReleaseNotes") }}
+            </p>
+            <p v-if="updateStatus === 'available' && updateSizeLabel" class="muted">
+              {{ tFormat("updateSize", { size: updateSizeLabel }) }}
             </p>
             <p class="muted">{{ t("updateRestartHint") }}</p>
           </template>
@@ -3474,7 +3591,10 @@ watch([search, paletteMode], () => {
             <span :style="{ width: `${updateProgress}%` }"></span>
           </div>
           <p v-if="updateStatus === 'downloading'" class="muted">
-            {{ tFormat("downloadingUpdate", { percent: updateProgress }) }}
+            {{ updateDownloadLabel }}
+          </p>
+          <p v-else-if="updateStatus === 'ready' && updateSizeLabel" class="muted">
+            {{ tFormat("updateReadySize", { size: updateSizeLabel }) }}
           </p>
           <div class="modal-actions">
             <template v-if="updateStatus === 'available'">
@@ -3518,10 +3638,39 @@ watch([search, paletteMode], () => {
           </div>
         </template>
 
+        <template v-else-if="modal === 'whats-new'">
+          <h2>{{ tFormat("whatsNewTitle", { version: whatsNew?.version ?? "" }) }}</h2>
+          <p class="muted update-notes">
+            {{ formatReleaseNotes(whatsNew?.notes ?? "") }}
+          </p>
+          <div class="modal-actions">
+            <button class="primary-button" @click="modal = null">{{ t("gotIt") }}</button>
+          </div>
+        </template>
+
         <template v-else-if="modal === 'about'">
           <h2>{{ t("about") }}</h2>
+          <p class="about-version">{{ tFormat("aboutVersion", { version: appVersion }) }}</p>
           <p>{{ t("aboutDescription") }}</p>
-          <p class="muted">Nodlith {{ appVersion }} · Tauri 2 + Vue 3</p>
+          <p class="muted">{{ t("aboutPrivacy") }}</p>
+          <div class="about-links">
+            <button class="link-button" @click="openExternalLink('https://github.com/chaairsoft/nodlith')">
+              {{ t("repository") }}
+            </button>
+            <button class="link-button" @click="openExternalLink('https://github.com/chaairsoft/nodlith/releases')">
+              {{ t("releases") }}
+            </button>
+            <button class="link-button" @click="openExternalLink('https://github.com/chaairsoft/nodlith/issues')">
+              {{ t("reportIssue") }}
+            </button>
+            <button class="link-button" @click="openExternalLink('https://github.com/chaairsoft/nodlith/blob/main/LICENSE')">
+              {{ t("license") }}
+            </button>
+          </div>
+          <p class="muted about-meta">
+            {{ tFormat("aboutDeveloper", { developer: "chaairsoft" }) }} ·
+            {{ t("aboutCopyright") }}
+          </p>
           <div class="modal-actions">
             <button class="primary-button" @click="modal = null">{{ t("close") }}</button>
           </div>

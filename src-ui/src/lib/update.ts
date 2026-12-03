@@ -40,3 +40,20 @@ export function updateFailure(error: unknown): UpdateFailure {
   }
   return { reason: "failed", detail: typeof error === "string" ? error : "" };
 }
+
+/**
+ * Turn a release note from the manifest into readable plain text. Manifests
+ * written before this existed still carry Markdown headings, backticks, and
+ * `-` bullets; the dialog renders one text block, so normalize them here.
+ */
+export function formatReleaseNotes(notes: string): string {
+  return notes
+    .replace(/^#{1,6}[ \t]*/gm, "")
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1 ($2)")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/^[ \t]*[-*][ \t]+/gm, "• ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}

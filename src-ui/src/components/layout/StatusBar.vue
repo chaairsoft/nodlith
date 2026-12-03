@@ -6,6 +6,7 @@ defineProps<{
   themeLabel: string;
   version: string;
   updateLabel?: string;
+  updateReady?: boolean;
 }>();
 
 defineEmits<{ "open-updates": [] }>();
@@ -20,6 +21,7 @@ defineEmits<{ "open-updates": [] }>();
     <button
       v-if="updateLabel"
       class="status-update"
+      :class="{ 'status-update-ready': updateReady }"
       :title="updateLabel"
       @click="$emit('open-updates')"
     >
