@@ -54,6 +54,7 @@ import ToastStack from "./components/overlays/ToastStack.vue";
 import { api } from "./api";
 import { useUpdater } from "./composables/useUpdater";
 import { useToasts } from "./composables/useToasts";
+import { useSession } from "./composables/useSession";
 import { ancestorsOf, buildTree, rootDirectories } from "./lib/tree";
 import type { TreeNode as TreeNodeData } from "./lib/tree";
 import {
@@ -64,7 +65,6 @@ import {
 } from "./lib/links";
 import { renderMarkdown } from "./lib/markdown";
 import { contentQueryReady } from "./lib/search";
-import { restorableFolders, restorableTabs } from "./lib/session";
 import { externalTabAction } from "./lib/watch";
 import { resolveTheme } from "./lib/theme";
 import { translate, translateFormat, type MessageKey } from "./lib/i18n";
@@ -80,7 +80,6 @@ import type {
   Recovery,
   RecoveryEntry,
   SearchMode,
-  Session,
   TagGroup,
   Theme,
   TrashEntry,
@@ -248,7 +247,6 @@ const modal = ref<Modal>(null);
 const pendingClose = ref<NoteMeta | null>(null);
 let unlistenClose: (() => void) | null = null;
 let searchTimer: number | undefined;
-let sessionTimer: number | undefined;
 let vaultRefreshTimer: number | undefined;
 let autosaveTimer: number | undefined;
 let recoveryTimer: number | undefined;
@@ -259,7 +257,6 @@ let unlistenVault: (() => void) | null = null;
 let unlistenMenuAbout: (() => void) | null = null;
 let unlistenMenuSettings: (() => void) | null = null;
 let unlistenMenuQuit: (() => void) | null = null;
-let sessionRestoring = false;
 
 const html = computed(() => renderMarkdown(content.value));
 const previewBody = ref<HTMLElement | null>(null);
@@ -366,6 +363,20 @@ const dataBusy = ref(false);
 const recoveryPrompt = ref<Recovery | null>(null);
 const autosaveBlocked = new Set<string>();
 
+const { saveSessionNow, restoreSession, cancelSessionSave } =
+  useSession({
+    isTauri: isTauriRuntime,
+    vault,
+    notes,
+    tabs,
+    active,
+    expanded,
+    mode,
+    lastMode,
+    noteModes,
+    openNote,
+  });
+
 const {
   updateChecking,
   updateStatus,
@@ -461,80 +472,6 @@ async function saveSettingsNow() {
   } catch (error) {
     setNotice(errorMessage(error), "error");
   }
-}
-
-function currentSession(): Session {
-  const modes: Record<string, ViewMode> = {};
-  for (const tab of tabs.value) {
-    modes[tab.relative] =
-      noteModes[tab.path] ??
-      (tab.path === active.value?.path ? mode.value : lastMode.value);
-  }
-
-  return {
-    version: 1,
-    tabs: tabs.value.map((tab) => tab.relative),
-    active: active.value?.relative ?? null,
-    modes,
-    expanded: [...expanded.value],
-  };
-}
-
-async function saveSessionNow() {
-  if (!isTauriRuntime() || !vault.value) return;
-  try {
-    await api.writeSession(currentSession());
-  } catch {
-    // A lost session is not worth interrupting the user.
-  }
-}
-
-function scheduleSessionSave() {
-  if (!isTauriRuntime() || !vault.value || sessionRestoring) return;
-  if (sessionTimer) window.clearTimeout(sessionTimer);
-  sessionTimer = window.setTimeout(() => {
-    sessionTimer = undefined;
-    void saveSessionNow();
-  }, 600);
-}
-
-/**
- * Restore the tabs, active note, per-tab mode, and expanded folders saved for
- * this vault. Returns false when there is nothing to restore.
- */
-async function restoreSession(): Promise<boolean> {
-  if (!isTauriRuntime()) return false;
-
-  let session: Session | null = null;
-  try {
-    session = await api.readSession();
-  } catch {
-    return false;
-  }
-  if (!session) return false;
-
-  const notesToOpen = restorableTabs(session, notes.value);
-  if (notesToOpen.length === 0) return false;
-
-  sessionRestoring = true;
-  try {
-    const folders = restorableFolders(session, vault.value?.folders ?? []);
-    if (folders.length > 0) expanded.value = new Set(folders);
-
-    for (const note of notesToOpen) {
-      const restoredMode = session.modes[note.relative];
-      if (restoredMode) noteModes[note.path] = restoredMode;
-    }
-    for (const note of notesToOpen) {
-      await openNote(note);
-    }
-    const activeNote = notesToOpen.find((note) => note.relative === session.active);
-    if (activeNote) await openNote(activeNote);
-  } finally {
-    sessionRestoring = false;
-  }
-
-  return true;
 }
 
 function setAutosaveSeconds(seconds: number) {
@@ -2427,12 +2364,6 @@ watch(lastMode, (value) => {
   localStorage.setItem("nodlith.viewMode", value);
 });
 
-watch(
-  [tabs, active, expanded, mode],
-  () => scheduleSessionSave(),
-  { deep: true },
-);
-
 watch(content, () => scheduleRecoverySave());
 watch(autosaveSeconds, () => restartAutosave());
 
@@ -2521,7 +2452,7 @@ onBeforeUnmount(() => {
   if (vaultRefreshTimer) window.clearTimeout(vaultRefreshTimer);
   if (autosaveTimer) window.clearInterval(autosaveTimer);
   if (recoveryTimer) window.clearTimeout(recoveryTimer);
-  if (sessionTimer) window.clearTimeout(sessionTimer);
+  cancelSessionSave();
   void saveSessionNow();
   cancelAutoCheck();
   if (searchTimer) window.clearTimeout(searchTimer);
