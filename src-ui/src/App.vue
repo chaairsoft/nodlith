@@ -43,6 +43,7 @@ import EmptyState from "./components/common/EmptyState.vue";
 import AppTitlebar from "./components/layout/AppTitlebar.vue";
 import AboutDialog from "./components/dialogs/AboutDialog.vue";
 import WhatsNewDialog from "./components/dialogs/WhatsNewDialog.vue";
+import RecoveryDialog from "./components/dialogs/RecoveryDialog.vue";
 import AppSidebar from "./components/layout/AppSidebar.vue";
 import StatusBar from "./components/layout/StatusBar.vue";
 import InspectorPane from "./components/layout/InspectorPane.vue";
@@ -3625,20 +3626,13 @@ watch([search, paletteMode], () => {
           </div>
         </template>
 
-        <template v-else-if="modal === 'recovery'">
-          <h2>{{ t("recoveryTitle") }}</h2>
-          <p class="muted">
-            {{ tFormat("recoveryHint", { count: recoveryPrompt?.entries.length ?? 0 }) }}
-          </p>
-          <div class="modal-actions">
-            <button class="ghost-button" @click="discardRecovery">
-              {{ t("recoveryDiscard") }}
-            </button>
-            <button class="primary-button" @click="restoreRecovery">
-              {{ t("recoveryRestore") }}
-            </button>
-          </div>
-        </template>
+        <RecoveryDialog
+          v-else-if="modal === 'recovery'"
+          :language="language"
+          :count="recoveryPrompt?.entries.length ?? 0"
+          @restore="restoreRecovery"
+          @discard="discardRecovery"
+        />
 
         <WhatsNewDialog
           v-else-if="modal === 'whats-new'"
