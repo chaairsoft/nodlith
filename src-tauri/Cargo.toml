@@ -1,6 +1,6 @@
 [package]
 name = "nodlith-desktop"
-version = "0.3.1"
+version = "0.4.0"
 description = "Nodlith desktop shell"
 authors = ["Nodlith contributors"]
 license = "MIT"

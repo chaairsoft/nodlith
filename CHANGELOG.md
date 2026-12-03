@@ -6,6 +6,25 @@ in-app update dialog displays.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
+### Added
+
+- A persistent banner when an update is ready, with Restart now and Later.
+- Download progress shows the downloaded and total megabytes next to the
+  percentage, and the available dialog shows the package size before it starts.
+- A verified download survives a restart, so Later followed by quitting does not
+  throw it away.
+- About shows the version, developer, repository, releases, issue tracker,
+  licence, and a privacy note.
+- A What's new dialog after an update, with notes rendered as readable text.
+
+### Fixed
+
+- Installing an update now saves open notes, the session, recovery data, and
+  settings before relaunching. A failed save cancels the restart instead of
+  losing work.
+
 ## [0.3.1] - 2026-12-03
 
 ### Changed
