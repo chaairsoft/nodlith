@@ -4,13 +4,10 @@ import {
   nextTick,
   onBeforeUnmount,
   onMounted,
-  reactive,
   ref,
   watch,
 } from "vue";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import { Channel, invoke } from "@tauri-apps/api/core";
 import Eye from "lucide-vue-next/dist/esm/icons/eye";
 import FilePlus from "lucide-vue-next/dist/esm/icons/file-plus";
 import Copy from "lucide-vue-next/dist/esm/icons/copy";
@@ -33,14 +30,16 @@ import Sun from "lucide-vue-next/dist/esm/icons/sun";
 import X from "lucide-vue-next/dist/esm/icons/x";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { getVersion } from "@tauri-apps/api/app";
-import { relaunch } from "@tauri-apps/plugin-process";
 import MarkdownEditor from "./components/editor/MarkdownEditor.vue";
 import FolderPicker from "./components/explorer/FolderPicker.vue";
 import GraphView from "./components/graph/GraphView.vue";
 import FolderMap from "./components/graph/FolderMap.vue";
 import EmptyState from "./components/common/EmptyState.vue";
 import AppTitlebar from "./components/layout/AppTitlebar.vue";
+import AboutDialog from "./components/dialogs/AboutDialog.vue";
+import WhatsNewDialog from "./components/dialogs/WhatsNewDialog.vue";
+import RecoveryDialog from "./components/dialogs/RecoveryDialog.vue";
+import UpdateDialog from "./components/dialogs/UpdateDialog.vue";
 import AppSidebar from "./components/layout/AppSidebar.vue";
 import StatusBar from "./components/layout/StatusBar.vue";
 import InspectorPane from "./components/layout/InspectorPane.vue";
@@ -50,10 +49,18 @@ import SettingsView from "./components/views/SettingsView.vue";
 import QuickOpenPalette from "./components/overlays/QuickOpenPalette.vue";
 import ToastStack from "./components/overlays/ToastStack.vue";
 import { api } from "./api";
-import { formatBytes } from "./lib/format";
+import { useUpdater } from "./composables/useUpdater";
+import { useToasts } from "./composables/useToasts";
+import { useSession } from "./composables/useSession";
+import { useWindowChrome } from "./composables/useWindowChrome";
+import { usePanelResize } from "./composables/usePanelResize";
+import { useShortcuts } from "./composables/useShortcuts";
+import { useViews } from "./composables/useViews";
+import { createWorkspace, type Workspace } from "./workspace";
+import { useSettings } from "./composables/useSettings";
+import { useNotes } from "./composables/useNotes";
 import { ancestorsOf, buildTree, rootDirectories } from "./lib/tree";
 import type { TreeNode as TreeNodeData } from "./lib/tree";
-import { pushToast, removeToast, toastDuration } from "./lib/toasts";
 import {
   imageMimeType,
   normalizeRelative,
@@ -61,39 +68,24 @@ import {
   resolvePreviewLink,
 } from "./lib/links";
 import { renderMarkdown } from "./lib/markdown";
-import { formatReleaseNotes, updateFailure, updateIssueKey } from "./lib/update";
 import { contentQueryReady } from "./lib/search";
-import { restorableFolders, restorableTabs } from "./lib/session";
 import { externalTabAction } from "./lib/watch";
 import { resolveTheme } from "./lib/theme";
 import { translate, translateFormat, type MessageKey } from "./lib/i18n";
 import type {
   AppError,
-  GraphData,
   Language,
   NoteContent,
   NoteMeta,
   AppView,
   FontOption,
-  SearchHit,
   Recovery,
   RecoveryEntry,
   SearchMode,
-  Session,
-  TagGroup,
   Theme,
-  ToastMessage,
-  ToastTone,
-  TrashEntry,
-  UiSettings,
-  UpdateFailureReason,
   UpdateMode,
-  UpdateProgress,
-  UpdateStatus,
   ViewMode,
-  UnresolvedLink,
   VaultChange,
-  VaultSummary,
 } from "./types";
 
 type View = AppView;
@@ -181,47 +173,47 @@ const sidebarWidth = ref(Number(localStorage.getItem("nodlith.sidebarWidth")) ||
 const inspectorWidth = ref(Number(localStorage.getItem("nodlith.inspectorWidth")) || 280);
 
 const view = ref<View>("notes");
-const mode = ref<ViewMode>("edit");
 const lastMode = ref<ViewMode>(
   localStorage.getItem("nodlith.viewMode") === "preview" ? "preview" : "edit",
 );
-const vault = ref<VaultSummary | null>(null);
-const notes = ref<NoteMeta[]>([]);
-const expanded = ref<Set<string>>(new Set());
-const active = ref<NoteMeta | null>(null);
+const workspace: Workspace = createWorkspace();
+const {
+  vault,
+  notes,
+  expanded,
+  active,
+  tabs,
+  mode,
+  content,
+  savedContent,
+  modifiedMillis,
+  truncated,
+  readOnly,
+  backlinks,
+  unresolved,
+  conflict,
+  buffers,
+  noteModes,
+} = workspace;
 const editorRef = ref<InstanceType<typeof MarkdownEditor> | null>(null);
-const tabs = ref<NoteMeta[]>([]);
 const draggedTabPath = ref<string | null>(null);
 const tabDropTarget = ref<string | null>(null);
-const content = ref("");
-const savedContent = ref("");
-const modifiedMillis = ref<number | null>(null);
-const truncated = ref(false);
-const readOnly = ref(false);
 const loading = ref(false);
-const toasts = ref<ToastMessage[]>([]);
-let toastCounter = 0;
-const toastTimers = new Map<number, number>();
+const {
+  toasts,
+  notify: setNotice,
+  dismiss: dismissToast,
+  dispose: disposeToasts,
+} = useToasts();
 const vaultError = ref("");
 const search = ref("");
 const quickOpen = ref(false);
 const paletteMode = ref<SearchMode>("files");
-const graph = ref<GraphData>({ nodes: [], edges: [] });
-const graphMode = ref<"folders" | "links">("folders");
-const graphExpanded = ref<Set<string>>(new Set());
-const graphView = ref<InstanceType<typeof GraphView> | null>(null);
-const selectedGraphNode = ref<string | null>(null);
-const backlinks = ref<NoteMeta[]>([]);
-const unresolved = ref<UnresolvedLink[]>([]);
-const conflict = ref(false);
 const newNoteName = ref("");
 const newNoteError = ref("");
 const newNoteFolderText = ref("");
 const explorerMenu = ref<{ node: TreeNodeData; x: number; y: number } | null>(null);
 const pendingDelete = ref<TreeNodeData | null>(null);
-const pendingPurge = ref<TrashEntry | null>(null);
-const trashEntries = ref<TrashEntry[]>([]);
-const trashLoading = ref(false);
 const refreshing = ref(false);
 const newFolderParentText = ref("");
 const newFolderName = ref("");
@@ -230,37 +222,16 @@ const pendingRename = ref<TreeNodeData | null>(null);
 const renameName = ref("");
 const renameError = ref("");
 
-const searchResults = ref<SearchHit[]>([]);
-const searchLoading = ref(false);
-const tagGroups = ref<TagGroup[]>([]);
-const tagsLoading = ref(false);
 
-interface BufferState {
-  content: string;
-  saved: string;
-  modifiedMillis: number | null;
-  truncated: boolean;
-  readOnly: boolean;
-  mode: ViewMode;
-}
-const buffers = reactive<Record<string, BufferState>>({});
-const noteModes = reactive<Record<string, ViewMode>>({});
 const modal = ref<Modal>(null);
 const pendingClose = ref<NoteMeta | null>(null);
-let unlistenClose: (() => void) | null = null;
 let searchTimer: number | undefined;
-let sessionTimer: number | undefined;
 let vaultRefreshTimer: number | undefined;
 let autosaveTimer: number | undefined;
 let recoveryTimer: number | undefined;
 let recoveryChecked = false;
-let recoverySuppressed = false;
 let autosaveNotified = false;
 let unlistenVault: (() => void) | null = null;
-let unlistenMenuAbout: (() => void) | null = null;
-let unlistenMenuSettings: (() => void) | null = null;
-let unlistenMenuQuit: (() => void) | null = null;
-let sessionRestoring = false;
 
 const html = computed(() => renderMarkdown(content.value));
 const previewBody = ref<HTMLElement | null>(null);
@@ -292,59 +263,6 @@ const paletteNotes = computed(() => {
 const tree = computed(() =>
   buildTree(notes.value, vault.value?.folders ?? []),
 );
-const selectedGraph = computed(() => {
-  if (!selectedGraphNode.value) return null;
-  const node = graph.value.nodes.find((item) => item.id === selectedGraphNode.value);
-  if (!node) return null;
-  const links = graph.value.edges
-    .filter((edge) => edge.target === node.id)
-    .map((edge) => graph.value.nodes.find((item) => item.id === edge.source))
-    .filter((item): item is NonNullable<typeof item> => Boolean(item));
-  return { node, backlinks: links };
-});
-function graphNote(id: string): NoteMeta | undefined {
-  return notes.value.find((note) => note.path === id);
-}
-
-function toggleGraphFolder(path: string) {
-  const next = new Set(graphExpanded.value);
-  if (next.has(path)) {
-    next.delete(path);
-  } else {
-    next.add(path);
-  }
-  graphExpanded.value = next;
-}
-
-function collapseGraphFolders() {
-  graphExpanded.value = new Set();
-}
-
-async function revealInExplorer(note: NoteMeta) {
-  const parts = note.relative.split("/");
-  const next = new Set(expanded.value);
-  for (let index = 0; index < parts.length - 1; index += 1) {
-    next.add(parts.slice(0, index + 1).join("/"));
-  }
-  expanded.value = next;
-  await openNote(note);
-  await nextTick();
-  const row = document.querySelector<HTMLElement>(
-    `[data-tree-path="${CSS.escape(note.relative)}"]`,
-  );
-  row?.scrollIntoView({ block: "center" });
-}
-
-async function openGraphNode(id: string) {
-  const note = graphNote(id);
-  if (note) await openNote(note);
-}
-
-async function revealGraphNode(id: string) {
-  const note = graphNote(id);
-  if (note) await revealInExplorer(note);
-}
-
 const activeLines = computed(() => content.value.split("\n").length);
 const activeBytes = computed(() => new TextEncoder().encode(content.value).length);
 const quickResults = computed(() => paletteNotes.value.slice(0, 60));
@@ -353,452 +271,224 @@ const noteFontFamily = computed(
     `${latinStack.value}, ${arabicStack.value}, "Noto Sans Arabic", system-ui, sans-serif`,
 );
 
-const settingsLoaded = ref(false);
 const appVersion = ref("0.4.0");
 const updaterSupported = ref(false);
 const updateMode = ref<UpdateMode>("off");
 const autosaveSeconds = ref(0);
 const updatePrompted = ref(false);
 const lastUpdateCheck = ref<number | null>(null);
-const updateChecking = ref(false);
-const updateStatus = ref<UpdateStatus>("idle");
-const updateIssue = ref<UpdateFailureReason | null>(null);
-const updateDetail = ref("");
-const pendingUpdateInfo = ref<{
-  version: string;
-  notes: string;
-  size: number | null;
-  cached: boolean;
-} | null>(null);
 const whatsNew = ref<{ version: string; notes: string } | null>(null);
-const updateDownloading = ref(false);
-const updateBackground = ref(false);
 const externalConflicts = ref<Set<string>>(new Set());
 const missingTabs = ref<Set<string>>(new Set());
 const dataBusy = ref(false);
 const recoveryPrompt = ref<Recovery | null>(null);
 const autosaveBlocked = new Set<string>();
-const updateProgress = ref(0);
-const updateDownloadedBytes = ref(0);
-const updateTotalBytes = ref(0);
-const updateBannerDismissed = ref(false);
-let autoCheckTimer: number | undefined;
-let settingsTimer: number | undefined;
 
-function currentSettings(): UiSettings {
-  return {
-    version: 4,
-    theme: theme.value,
-    language: language.value,
-    fontLatin: latinFontId.value,
-    fontArabic: arabicFontId.value,
-    sidebarOpen: sidebarOpen.value,
-    sidebarWidth: sidebarWidth.value,
-    inspectorOpen: inspectorOpen.value,
-    inspectorWidth: inspectorWidth.value,
-    viewMode: lastMode.value,
-    lastVault: vault.value?.root ?? null,
-    updateMode: updateMode.value,
-    autosaveSeconds: autosaveSeconds.value,
-    updatePrompted: updatePrompted.value,
-    lastUpdateCheck: lastUpdateCheck.value,
-  };
-}
-
-function applySettings(settings: UiSettings) {
-  theme.value = settings.theme;
-  language.value = settings.language;
-  latinFontId.value = settings.fontLatin;
-  arabicFontId.value = settings.fontArabic;
-  sidebarOpen.value = settings.sidebarOpen;
-  sidebarWidth.value = settings.sidebarWidth;
-  inspectorOpen.value = settings.inspectorOpen;
-  inspectorWidth.value = settings.inspectorWidth;
-  lastMode.value = settings.viewMode === "preview" ? "preview" : "edit";
-  updateMode.value = settings.updateMode;
-  autosaveSeconds.value = settings.autosaveSeconds ?? 0;
-  updatePrompted.value = settings.updatePrompted;
-  lastUpdateCheck.value = settings.lastUpdateCheck;
-}
-
-async function saveSettingsNow() {
-  if (!isTauriRuntime()) return;
-  try {
-    await api.writeSettings(currentSettings());
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
-}
-
-function currentSession(): Session {
-  const modes: Record<string, ViewMode> = {};
-  for (const tab of tabs.value) {
-    modes[tab.relative] =
-      noteModes[tab.path] ??
-      (tab.path === active.value?.path ? mode.value : lastMode.value);
-  }
-
-  return {
-    version: 1,
-    tabs: tabs.value.map((tab) => tab.relative),
-    active: active.value?.relative ?? null,
-    modes,
-    expanded: [...expanded.value],
-  };
-}
-
-async function saveSessionNow() {
-  if (!isTauriRuntime() || !vault.value) return;
-  try {
-    await api.writeSession(currentSession());
-  } catch {
-    // A lost session is not worth interrupting the user.
-  }
-}
-
-function scheduleSessionSave() {
-  if (!isTauriRuntime() || !vault.value || sessionRestoring) return;
-  if (sessionTimer) window.clearTimeout(sessionTimer);
-  sessionTimer = window.setTimeout(() => {
-    sessionTimer = undefined;
-    void saveSessionNow();
-  }, 600);
-}
-
-/**
- * Restore the tabs, active note, per-tab mode, and expanded folders saved for
- * this vault. Returns false when there is nothing to restore.
- */
-async function restoreSession(): Promise<boolean> {
-  if (!isTauriRuntime()) return false;
-
-  let session: Session | null = null;
-  try {
-    session = await api.readSession();
-  } catch {
-    return false;
-  }
-  if (!session) return false;
-
-  const notesToOpen = restorableTabs(session, notes.value);
-  if (notesToOpen.length === 0) return false;
-
-  sessionRestoring = true;
-  try {
-    const folders = restorableFolders(session, vault.value?.folders ?? []);
-    if (folders.length > 0) expanded.value = new Set(folders);
-
-    for (const note of notesToOpen) {
-      const restoredMode = session.modes[note.relative];
-      if (restoredMode) noteModes[note.path] = restoredMode;
-    }
-    for (const note of notesToOpen) {
-      await openNote(note);
-    }
-    const activeNote = notesToOpen.find((note) => note.relative === session.active);
-    if (activeNote) await openNote(activeNote);
-  } finally {
-    sessionRestoring = false;
-  }
-
-  return true;
-}
-
-function cancelAutoCheck() {
-  if (autoCheckTimer !== undefined) {
-    window.clearTimeout(autoCheckTimer);
-    autoCheckTimer = undefined;
-  }
-}
-
-function scheduleAutoCheck(delay = 10_000) {
-  cancelAutoCheck();
-  if (updateMode.value !== "auto" || !updaterSupported.value) return;
-  const day = 24 * 60 * 60 * 1000;
-  if (lastUpdateCheck.value && Date.now() - lastUpdateCheck.value < day) return;
-  autoCheckTimer = window.setTimeout(() => {
-    autoCheckTimer = undefined;
-    void checkForUpdates(false);
-  }, delay);
-}
-
-/** Show the release notes once after an update, then forget them. */
-function revealWhatsNew() {
-  const raw = localStorage.getItem("nodlith.whatsNew");
-  if (!raw) return;
-  localStorage.removeItem("nodlith.whatsNew");
-  try {
-    const data = JSON.parse(raw) as { version?: unknown; notes?: unknown };
-    if (
-      typeof data.version === "string" &&
-      data.version === appVersion.value &&
-      typeof data.notes === "string" &&
-      data.notes.trim()
-    ) {
-      whatsNew.value = { version: data.version, notes: data.notes };
-      modal.value = "whats-new";
-    }
-  } catch {
-    // A stale or corrupted marker is not worth a message.
-  }
-}
-
-async function initUpdater() {
-  if (!isTauriRuntime()) return;
-  try {
-    appVersion.value = await getVersion();
-  } catch {
-    // Keep the compiled-in fallback.
-  }
-  revealWhatsNew();
-  try {
-    updaterSupported.value = await api.updaterReady();
-  } catch {
-    updaterSupported.value = false;
-  }
-  if (import.meta.env.DEV) {
-    updaterSupported.value = false;
-    updateStatus.value = "disabled";
-    return;
-  }
-  if (!updaterSupported.value) {
-    updateStatus.value = "disabled";
-    return;
-  }
-  if (!updatePrompted.value) {
-    modal.value = "updates-welcome";
-    return;
-  }
-  if (updateMode.value === "auto") scheduleAutoCheck();
-}
-
-function setAutosaveSeconds(seconds: number) {
-  autosaveSeconds.value = Math.max(0, Math.min(3600, Math.round(seconds)));
-  scheduleSettingsSave();
-}
-
-function setUpdateMode(mode: UpdateMode) {
-  updateMode.value = mode;
-  updatePrompted.value = true;
-  scheduleSettingsSave();
-  if (mode === "auto") scheduleAutoCheck(2000);
-  else cancelAutoCheck();
-}
-
-function enableUpdateChecks() {
-  setUpdateMode("auto");
-  modal.value = null;
-}
-
-function declineUpdateChecks() {
-  setUpdateMode("off");
-  modal.value = null;
-}
-
-async function checkForUpdates(manual = false, showDialog = true) {
-  if (
-    updateStatus.value === "downloading" ||
-    updateStatus.value === "ready" ||
-    updateStatus.value === "installing"
-  ) {
-    return;
-  }
-  if (!updaterSupported.value) {
-    if (manual) setNotice(t("updatesUnavailable"), "warning");
-    return;
-  }
-  if (updateChecking.value) return;
-  updateChecking.value = true;
-  updateStatus.value = "checking";
-  try {
-    const result = await api.checkUpdate();
-    lastUpdateCheck.value = Date.now();
-    scheduleSettingsSave();
-    updateIssue.value = null;
-    updateDetail.value = "";
-    if (result.status === "unpublished") {
-      // Only prereleases are published, so `releases/latest` has no manifest.
-      updateStatus.value = "unpublished";
-      if (manual) setNotice(t("updatesUnpublished"), "warning");
-      return;
-    }
-    if (result.status === "current") {
-      updateStatus.value = "current";
-      pendingUpdateInfo.value = null;
-      updateTotalBytes.value = 0;
-      updateDownloadedBytes.value = 0;
-      if (manual) setNotice(t("upToDate"), "success");
-      return;
-    }
-    pendingUpdateInfo.value = {
-      version: result.version,
-      notes: result.notes,
-      size: result.size,
-      cached: result.cached,
-    };
-    if (result.cached) {
-      updateStatus.value = "ready";
-      updateTotalBytes.value = result.size ?? 0;
-      updateDownloadedBytes.value = result.size ?? 0;
-      updateBannerDismissed.value = false;
-    } else {
-      updateStatus.value = "available";
-    }
-    if (showDialog) modal.value = "update-available";
-  } catch (error) {
-    const failed = updateFailure(error);
-    updateIssue.value = failed.reason;
-    updateDetail.value = failed.detail;
-    updateStatus.value = "error";
-    if (manual) setNotice(t(updateIssueKey(failed.reason)), "error");
-  } finally {
-    updateChecking.value = false;
-  }
-}
-
-const updateBadge = computed(() => {
-  if (updateStatus.value === "downloading") {
-    return tFormat("updateBadgeDownloading", { percent: updateProgress.value });
-  }
-  if (updateStatus.value === "ready") return t("updateReadyBadge");
-  return "";
+const {
+  saveBuffer,
+  save,
+  saveAllBuffers,
+  closeTab,
+  savePendingClose,
+  discardAndClose,
+} = useNotes({
+  workspace,
+  pendingClose,
+  modal,
+  dirtyPaths,
+  notify: setNotice,
+  t,
+  errorMessage,
+  scheduleRecoverySave,
+  openNote,
 });
 
-const updateSizeLabel = computed(() => {
-  const bytes =
-    updateTotalBytes.value ||
-    updateDownloadedBytes.value ||
-    pendingUpdateInfo.value?.size ||
-    0;
-  return bytes > 0 ? formatBytes(bytes) : "";
+const { saveSessionNow, restoreSession, cancelSessionSave } =
+  useSession({
+    isTauri: isTauriRuntime,
+    vault,
+    notes,
+    tabs,
+    active,
+    expanded,
+    mode,
+    lastMode,
+    noteModes,
+    openNote,
+  });
+
+const {
+  applySettings,
+  saveSettingsNow,
+  scheduleSettingsSave,
+  setAutosaveSeconds,
+  loadSettings,
+  flushSettingsTimer,
+  dispose: disposeSettings,
+} = useSettings({
+  isTauri: isTauriRuntime,
+  notify: setNotice,
+  errorMessage,
+  state: {
+    theme,
+    language,
+    latinFontId,
+    arabicFontId,
+    sidebarOpen,
+    sidebarWidth,
+    inspectorOpen,
+    inspectorWidth,
+    lastMode,
+    vault,
+    updateMode,
+    autosaveSeconds,
+    updatePrompted,
+    lastUpdateCheck,
+  },
 });
 
-const updateDownloadLabel = computed(() => {
-  if (updateDownloadedBytes.value === 0) return t("preparingDownload");
-  const downloaded = formatBytes(updateDownloadedBytes.value);
-  if (updateTotalBytes.value > 0) {
-    return tFormat("downloadingUpdateBytes", {
-      downloaded,
-      total: formatBytes(updateTotalBytes.value),
-      percent: updateProgress.value,
-    });
-  }
-  return tFormat("downloadingUpdateUnknown", { downloaded });
-});
-
-function openUpdateDialog() {
-  if (
-    updateStatus.value === "available" ||
-    updateStatus.value === "downloading" ||
-    updateStatus.value === "ready"
-  ) {
+const {
+  updateChecking,
+  updateStatus,
+  updateIssue,
+  updateDetail,
+  pendingUpdateInfo,
+  updateProgress,
+  updateBannerDismissed,
+  updateBadge,
+  updateSizeLabel,
+  updateDownloadLabel,
+  initUpdater,
+  cancelAutoCheck,
+  setUpdateMode,
+  enableUpdateChecks,
+  declineUpdateChecks,
+  checkForUpdates,
+  openUpdateDialog,
+  continueUpdateInBackground,
+  startUpdateDownload,
+  cancelDownload,
+  installDownloadedUpdate,
+} = useUpdater({
+  language,
+  appVersion,
+  updaterSupported,
+  updateMode,
+  updatePrompted,
+  lastUpdateCheck,
+  isTauri: isTauriRuntime,
+  notify: setNotice,
+  settingsChanged: scheduleSettingsSave,
+  saveAll: saveAllBuffers,
+  saveSession: saveSessionNow,
+  saveRecovery: saveRecoveryNow,
+  saveSettings: saveSettingsNow,
+  openUpdateDialog: () => {
     modal.value = "update-available";
-  }
-}
+  },
+  openUpdatesWelcome: () => {
+    modal.value = "updates-welcome";
+  },
+  openWhatsNew: (entry) => {
+    whatsNew.value = entry;
+    modal.value = "whats-new";
+  },
+  closeModal: () => {
+    modal.value = null;
+  },
+});
 
-function continueUpdateInBackground() {
-  updateBackground.value = true;
-  modal.value = null;
-}
+const {
+  recoverySuppressed,
+  attach: attachWindowChrome,
+  detach: detachWindowChrome,
+  windowAction,
+  requestClose,
+  quitApplication,
+  discardAndQuit,
+} = useWindowChrome({
+  isTauri: isTauriRuntime,
+  dirtyAny,
+  openQuit: () => {
+    modal.value = "quit";
+  },
+  openAbout: () => {
+    modal.value = "about";
+  },
+  openSettings: () => {
+    view.value = "settings";
+  },
+  flushSettings: flushSettingsTimer,
+  saveSession: saveSessionNow,
+  saveRecovery: saveRecoveryNow,
+  saveSettings: saveSettingsNow,
+});
 
-/** Download the update and keep the verified package for installation. */
-async function startUpdateDownload() {
-  if (!pendingUpdateInfo.value || updateStatus.value === "downloading") return;
-  if (dirtyPaths.value.length > 0 && !(await saveAllBuffers())) return;
+const { beginResize } = usePanelResize({ sidebarWidth, inspectorWidth, dir });
 
-  updateBackground.value = false;
-  updateStatus.value = "downloading";
-  updateDownloading.value = true;
-  updateProgress.value = 0;
-  updateDownloadedBytes.value = 0;
-  updateTotalBytes.value = 0;
-  updateBannerDismissed.value = false;
+const { onKeydown } = useShortcuts({
+  editor: editorRef,
+  active,
+  view,
+  sidebarOpen,
+  inspectorOpen,
+  explorerMenu,
+  quickOpen,
+  modal,
+  pendingClose,
+  save,
+  closeTab,
+  pickVault,
+  openNewNote,
+  toggleMode,
+  openQuickOpen,
+  closeQuickOpen,
+  closeExplorerMenu,
+});
 
-  let downloaded = 0;
-  let total = 0;
-  const channel = new Channel<UpdateProgress>();
-  channel.onmessage = (event) => {
-    if (event.event === "started") {
-      downloaded = 0;
-      total = event.contentLength ?? 0;
-      updateProgress.value = 0;
-      updateDownloadedBytes.value = 0;
-      updateTotalBytes.value = total;
-    } else if (event.event === "progress") {
-      downloaded += event.chunkLength;
-      updateDownloadedBytes.value = downloaded;
-      if (total > 0) {
-        updateProgress.value = Math.min(99, Math.round((downloaded / total) * 100));
-      }
-    } else {
-      updateProgress.value = 100;
-      if (total > 0) updateDownloadedBytes.value = total;
-    }
-  };
-
-  try {
-    await api.downloadUpdate(channel);
-    updateStatus.value = "ready";
-    updateBannerDismissed.value = false;
-    if (!updateBackground.value) {
-      modal.value = "update-available";
-    }
-  } catch (error) {
-    const failed = updateFailure(error);
-    if (failed.reason === "cancelled") {
-      updateStatus.value = "idle";
-      pendingUpdateInfo.value = null;
-      updateBackground.value = false;
-      updateDownloadedBytes.value = 0;
-      updateTotalBytes.value = 0;
-      setNotice(t("updateCancelled"), "warning");
-      void checkForUpdates(false, false);
-      return;
-    }
-    updateIssue.value = failed.reason;
-    updateDetail.value = failed.detail;
-    updateStatus.value = "error";
-    setNotice(t("updatesDownloadFailed"), "error");
-  } finally {
-    updateDownloading.value = false;
-  }
-}
-
-async function cancelDownload() {
-  try {
-    await api.cancelUpdate();
-  } catch {
-    // The download command reports the cancellation; nothing else to do.
-  }
-}
-
-async function installDownloadedUpdate() {
-  // An update relaunches the app, so it must not carry unsaved work away.
-  if (dirtyPaths.value.length > 0 && !(await saveAllBuffers())) return;
-  await saveSessionNow();
-  await saveRecoveryNow();
-  await saveSettingsNow();
-  if (pendingUpdateInfo.value) {
-    localStorage.setItem(
-      "nodlith.whatsNew",
-      JSON.stringify({
-        version: pendingUpdateInfo.value.version,
-        notes: pendingUpdateInfo.value.notes,
-      }),
-    );
-  }
-  updateStatus.value = "installing";
-  try {
-    await api.installDownloaded();
-    await relaunch();
-  } catch (error) {
-    const failed = updateFailure(error);
-    updateIssue.value = failed.reason;
-    updateDetail.value = failed.detail;
-    updateStatus.value = "error";
-    setNotice(t("updatesDownloadFailed"), "error");
-  }
-}
+const {
+  graph,
+  graphMode,
+  graphExpanded,
+  graphView,
+  selectedGraphNode,
+  selectedGraph,
+  openGraphNode,
+  revealGraphNode,
+  toggleGraphFolder,
+  collapseGraphFolders,
+  showGraph,
+  searchResults,
+  searchLoading,
+  openSearchHit,
+  runSearch,
+  tagGroups,
+  tagsLoading,
+  showTags,
+  trashEntries,
+  trashLoading,
+  pendingPurge,
+  showTrash,
+  loadTrash,
+  restoreEntry,
+  requestPurge,
+  confirmPurge,
+  requestEmptyTrash,
+  confirmEmptyTrash,
+} = useViews({
+  language,
+  search,
+  notes,
+  vault,
+  expanded,
+  view,
+  modal,
+  notify: setNotice,
+  errorMessage,
+  openNote,
+  refreshVault,
+  vaultRelative,
+});
 
 function markTab(set: Set<string>, path: string, present: boolean): Set<string> {
   if (present === set.has(path)) return set;
@@ -1148,63 +838,6 @@ async function clearCache() {
   setNotice(t("cacheCleared"), "success");
 }
 
-function scheduleSettingsSave() {
-  if (!settingsLoaded.value || !isTauriRuntime()) return;
-  if (settingsTimer) window.clearTimeout(settingsTimer);
-  settingsTimer = window.setTimeout(() => {
-    settingsTimer = undefined;
-    void saveSettingsNow();
-  }, 300);
-}
-
-async function loadSettings() {
-  if (!isTauriRuntime()) {
-    settingsLoaded.value = true;
-    return;
-  }
-  try {
-    const stored = await api.readSettings();
-    if (stored) {
-      applySettings(stored);
-    } else {
-      // First Tauri launch: write the values restored from localStorage so the
-      // Rust-side file becomes the source of truth from now on.
-      await saveSettingsNow();
-    }
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  } finally {
-    settingsLoaded.value = true;
-  }
-}
-
-function dismissToast(id: number) {
-  const timer = toastTimers.get(id);
-  if (timer !== undefined) window.clearTimeout(timer);
-  toastTimers.delete(id);
-  toasts.value = removeToast(toasts.value, id);
-}
-
-function setNotice(message: string, tone: ToastTone = "info") {
-  if (!message) return;
-  const id = ++toastCounter;
-  const { toasts: next, dropped } = pushToast(toasts.value, {
-    id,
-    message,
-    tone,
-  });
-  for (const toast of dropped) {
-    const timer = toastTimers.get(toast.id);
-    if (timer !== undefined) window.clearTimeout(timer);
-    toastTimers.delete(toast.id);
-  }
-  toasts.value = next;
-  toastTimers.set(
-    id,
-    window.setTimeout(() => dismissToast(id), toastDuration(tone)),
-  );
-}
-
 function errorMessage(error: unknown): string {
   const err = error as AppError;
   if (!err || typeof err !== "object") return String(error);
@@ -1266,7 +899,7 @@ async function loadVault(path?: string) {
         await openNote(summary.notes[0]);
       }
     }
-    recoverySuppressed = false;
+    recoverySuppressed.value = false;
     autosaveNotified = false;
     await checkRecovery();
     restartAutosave();
@@ -1496,70 +1129,6 @@ watch(content, (value) => {
   }
 });
 
-async function saveBuffer(path: string, force = false): Promise<boolean> {
-  const buffer = buffers[path];
-  if (!buffer || buffer.readOnly) return false;
-
-  const saved = await api.saveNote(path, buffer.content, buffer.modifiedMillis, force);
-  buffer.saved = buffer.content;
-  buffer.modifiedMillis = saved.modifiedMillis;
-
-  if (active.value?.path === path) {
-    savedContent.value = buffer.saved;
-    modifiedMillis.value = buffer.modifiedMillis;
-    conflict.value = false;
-  }
-  if (vault.value) {
-    const note = vault.value.notes.find((item) => item.path === path);
-    if (note) note.bytes = saved.bytes;
-  }
-  return true;
-}
-
-async function save(force = false): Promise<boolean> {
-  if (!active.value || readOnly.value) return false;
-  try {
-    await saveBuffer(active.value.path, force);
-    setNotice(t("saved"), "success");
-    if (pendingClose.value?.path === active.value.path) {
-      const note = pendingClose.value;
-      pendingClose.value = null;
-      modal.value = null;
-      closeTabNow(note);
-    }
-    scheduleRecoverySave();
-    return true;
-  } catch (error) {
-    const err = error as AppError;
-    if (err?.kind === "writeConflict") {
-      conflict.value = true;
-    }
-    setNotice(errorMessage(error), "error");
-    return false;
-  }
-}
-
-async function saveAllBuffers(): Promise<boolean> {
-  for (const path of dirtyPaths.value) {
-    const buffer = buffers[path];
-    if (!buffer) continue;
-    try {
-      const saved = await api.saveNote(
-        path,
-        buffer.content,
-        buffer.modifiedMillis,
-        false,
-      );
-      buffer.saved = buffer.content;
-      buffer.modifiedMillis = saved.modifiedMillis;
-    } catch (error) {
-      setNotice(errorMessage(error), "error");
-      return false;
-    }
-  }
-  return true;
-}
-
 async function saveAllAndQuit() {
   if (await saveAllBuffers()) {
     await quitApplication();
@@ -1657,18 +1226,6 @@ async function saveAllAndCloseVault() {
   }
 }
 
-function closeTabNow(note: NoteMeta) {
-  delete buffers[note.path];
-  tabs.value = tabs.value.filter((tab) => tab.path !== note.path);
-  if (active.value?.path === note.path) {
-    active.value = null;
-    content.value = "";
-    savedContent.value = "";
-    const next = tabs.value[tabs.value.length - 1];
-    if (next) void openNote(next);
-  }
-}
-
 async function createNote() {
   const name = newNoteName.value.trim();
   if (!name) return;
@@ -1711,169 +1268,6 @@ async function createFolder() {
     setNotice(t("folderCreated"), "success");
   } catch (error) {
     newFolderError.value = errorMessage(error);
-  }
-}
-
-async function showGraph() {
-  view.value = "graph";
-  try {
-    graph.value = await api.graph();
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
-}
-
-function closeTab(note: NoteMeta) {
-  const buffer = buffers[note.path];
-  if (buffer && buffer.content !== buffer.saved) {
-    pendingClose.value = note;
-    modal.value = "unsaved";
-    return;
-  }
-  closeTabNow(note);
-}
-
-async function savePendingClose() {
-  const note = pendingClose.value;
-  const buffer = note ? buffers[note.path] : null;
-  if (!note || !buffer) return;
-  try {
-    const saved = await api.saveNote(
-      note.path,
-      buffer.content,
-      buffer.modifiedMillis,
-      false,
-    );
-    buffer.saved = buffer.content;
-    buffer.modifiedMillis = saved.modifiedMillis;
-    closeTabNow(note);
-    pendingClose.value = null;
-    modal.value = null;
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
-}
-
-function discardAndClose() {
-  if (pendingClose.value) {
-    closeTabNow(pendingClose.value);
-    pendingClose.value = null;
-  }
-  modal.value = null;
-}
-
-function openSearchHit(hit: SearchHit) {
-  const note = notes.value.find((item) => item.path === hit.path);
-  if (note) void openNote(note);
-}
-
-let searchRequest = 0;
-
-/** Search note bodies. Only runs for the content mode of quick open. */
-async function runSearch() {
-  const query = search.value.trim();
-  if (!vault.value || !contentQueryReady(query)) {
-    searchResults.value = [];
-    searchLoading.value = false;
-    return;
-  }
-  const request = ++searchRequest;
-  searchLoading.value = true;
-  try {
-    const hits = await api.search(query);
-    // Ignore a slow response that a newer query already replaced.
-    if (request === searchRequest) searchResults.value = hits;
-  } catch (error) {
-    if (request === searchRequest) setNotice(errorMessage(error), "error");
-  } finally {
-    if (request === searchRequest) searchLoading.value = false;
-  }
-}
-
-async function showTags() {
-  view.value = "tags";
-  tagsLoading.value = true;
-  try {
-    tagGroups.value = await api.tags();
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  } finally {
-    tagsLoading.value = false;
-  }
-}
-
-async function showTrash() {
-  view.value = "trash";
-  await loadTrash();
-}
-
-async function loadTrash() {
-  if (!vault.value) {
-    trashEntries.value = [];
-    return;
-  }
-  trashLoading.value = true;
-  try {
-    trashEntries.value = await api.listTrash();
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  } finally {
-    trashLoading.value = false;
-  }
-}
-
-
-
-async function restoreEntry(entry: TrashEntry) {
-  try {
-    const restored = await api.restoreTrash(entry.id);
-    await refreshVault();
-    await loadTrash();
-    setNotice(
-      tFormat("restoredTo", {
-        path: vaultRelative(restored) || restored,
-      }),
-      "success",
-    );
-    const note = notes.value.find((item) => item.path === restored);
-    if (note) await openNote(note);
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
-}
-
-function requestPurge(entry: TrashEntry) {
-  pendingPurge.value = entry;
-  modal.value = "purge";
-}
-
-async function confirmPurge() {
-  const entry = pendingPurge.value;
-  if (!entry) return;
-  try {
-    await api.purgeTrash(entry.id);
-    pendingPurge.value = null;
-    modal.value = null;
-    await loadTrash();
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
-}
-
-function requestEmptyTrash() {
-  if (trashEntries.value.length > 0) {
-    modal.value = "empty-trash";
-  }
-}
-
-async function confirmEmptyTrash() {
-  try {
-    const count = await api.emptyTrash();
-    modal.value = null;
-    trashEntries.value = [];
-    setNotice(tFormat("trashEmptied", { count }), "success");
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
   }
 }
 
@@ -2509,160 +1903,6 @@ function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-function detectPlatform(): string {
-  if (typeof navigator === "undefined") return "unknown";
-  const agent = navigator.userAgent;
-  if (/mac/i.test(agent)) return "macos";
-  if (/win/i.test(agent)) return "windows";
-  return "linux";
-}
-
-// The user agent is already correct in the webview; the command below confirms
-// it. Setting the class here avoids a frame where macOS shows the custom
-// window buttons before the native traffic lights.
-if (typeof document !== "undefined") {
-  document.documentElement.dataset.os = detectPlatform();
-}
-
-async function windowAction(action: "minimize" | "maximize") {
-  if (!isTauriRuntime()) return;
-  const win = getCurrentWindow();
-  if (action === "minimize") await win.minimize();
-  if (action === "maximize") await win.toggleMaximize();
-}
-
-async function requestClose() {
-  if (dirtyAny.value) {
-    modal.value = "quit";
-    return;
-  }
-  await quitApplication();
-}
-
-async function quitApplication() {
-  if (!isTauriRuntime()) return;
-  if (settingsTimer) {
-    window.clearTimeout(settingsTimer);
-    settingsTimer = undefined;
-  }
-  await saveSessionNow();
-  if (!recoverySuppressed) await saveRecoveryNow();
-  await saveSettingsNow();
-  await invoke("quit_app");
-}
-
-function beginResize(kind: "sidebar" | "inspector", event: PointerEvent) {
-  event.preventDefault();
-  const startX = event.clientX;
-  const startWidth = kind === "sidebar" ? sidebarWidth.value : inspectorWidth.value;
-  const sign =
-    kind === "sidebar"
-      ? dir.value === "rtl"
-        ? -1
-        : 1
-      : dir.value === "rtl"
-        ? 1
-        : -1;
-  const move = (moveEvent: PointerEvent) => {
-    const width = startWidth + (moveEvent.clientX - startX) * sign;
-    if (kind === "sidebar") {
-      sidebarWidth.value = Math.min(380, Math.max(200, width));
-    } else {
-      inspectorWidth.value = Math.min(420, Math.max(220, width));
-    }
-  };
-  const end = () => {
-    window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", end);
-    localStorage.setItem("nodlith.sidebarWidth", String(sidebarWidth.value));
-    localStorage.setItem("nodlith.inspectorWidth", String(inspectorWidth.value));
-  };
-  window.addEventListener("pointermove", move);
-  window.addEventListener("pointerup", end, { once: true });
-}
-
-function editorHasFocus(): boolean {
-  const element = document.activeElement;
-  return element instanceof HTMLElement && element.closest(".cm-editor") !== null;
-}
-
-function onKeydown(event: KeyboardEvent) {
-  const mod = event.ctrlKey || event.metaKey;
-  const key = event.key.toLowerCase();
-
-  // Inside the editor these keys format text; outside they keep their app
-  // shortcuts (Ctrl/Cmd+B sidebar, Ctrl/Cmd+K quick open).
-  if (mod && !event.shiftKey && !event.altKey && editorHasFocus()) {
-    if (key === "b") {
-      event.preventDefault();
-      editorRef.value?.wrapSelection("**");
-      return;
-    }
-    if (key === "i") {
-      event.preventDefault();
-      editorRef.value?.wrapSelection("*");
-      return;
-    }
-    if (key === "k") {
-      event.preventDefault();
-      editorRef.value?.insertLink();
-      return;
-    }
-  }
-
-  if (mod && key === ",") {
-    event.preventDefault();
-    view.value = "settings";
-  } else if (mod && key === "w") {
-    event.preventDefault();
-    if (active.value) closeTab(active.value);
-  } else if (mod && key === "k") {
-    event.preventDefault();
-    openQuickOpen();
-  } else if (mod && key === "p") {
-    event.preventDefault();
-    openQuickOpen();
-  } else if (mod && key === "o") {
-    event.preventDefault();
-    void pickVault();
-  } else if (mod && key === "n") {
-    event.preventDefault();
-    openNewNote();
-  } else if (mod && key === "b") {
-    event.preventDefault();
-    sidebarOpen.value = !sidebarOpen.value;
-  } else if (mod && event.shiftKey && key === "f") {
-    event.preventDefault();
-    openQuickOpen("content");
-  } else if (mod && event.shiftKey && key === "i") {
-    event.preventDefault();
-    inspectorOpen.value = !inspectorOpen.value;
-  } else if (mod && key === "s") {
-    event.preventDefault();
-    void save();
-  } else if (mod && key === "e" && active.value) {
-    event.preventDefault();
-    toggleMode();
-  } else if (event.key === "Escape") {
-    if (explorerMenu.value) {
-      closeExplorerMenu();
-      return;
-    }
-    if (quickOpen.value) {
-      closeQuickOpen();
-      return;
-    }
-    modal.value = null;
-    pendingClose.value = null;
-  }
-}
-
-function discardAndQuit() {
-  recoverySuppressed = true;
-  void api.clearRecovery().catch(() => {});
-  void quitApplication();
-}
-
 watch(
   language,
   (value) => {
@@ -2712,37 +1952,8 @@ watch(lastMode, (value) => {
   localStorage.setItem("nodlith.viewMode", value);
 });
 
-watch(
-  [tabs, active, expanded, mode],
-  () => scheduleSessionSave(),
-  { deep: true },
-);
-
 watch(content, () => scheduleRecoverySave());
 watch(autosaveSeconds, () => restartAutosave());
-
-watch(
-  [
-    theme,
-    language,
-    latinFontId,
-    arabicFontId,
-    sidebarOpen,
-    inspectorOpen,
-    sidebarWidth,
-    inspectorWidth,
-    lastMode,
-    vault,
-    updateMode,
-    updatePrompted,
-    lastUpdateCheck,
-  ],
-  () => {
-    scheduleSettingsSave();
-  },
-);
-
-
 
 function onSystemThemeChange(event: MediaQueryListEvent) {
   systemDark.value = event.matches;
@@ -2761,29 +1972,8 @@ onMounted(async () => {
     unlistenVault = await listen<VaultChange>("vault:changed", (event) => {
       void onVaultChanged(event.payload);
     });
-    unlistenClose = await getCurrentWindow().onCloseRequested((event) => {
-      if (dirtyAny.value) {
-        event.preventDefault();
-        modal.value = "quit";
-      }
-    });
-    unlistenMenuAbout = await listen("menu://about", () => {
-      modal.value = "about";
-    });
-    unlistenMenuSettings = await listen("menu://settings", () => {
-      view.value = "settings";
-    });
-    unlistenMenuQuit = await listen("menu://quit", () => {
-      void requestClose();
-    });
   }
-  try {
-    document.documentElement.dataset.os = isTauriRuntime()
-      ? await api.platform()
-      : detectPlatform();
-  } catch {
-    document.documentElement.dataset.os = detectPlatform();
-  }
+  await attachWindowChrome();
   await nextTick();
   await loadSettings();
   await loadVault();
@@ -2799,24 +1989,16 @@ onBeforeUnmount(() => {
   window.removeEventListener("blur", onWindowBlur);
   window.removeEventListener("focus", onWindowFocus);
   unlistenVault?.();
-  unlistenClose?.();
-  unlistenMenuAbout?.();
-  unlistenMenuSettings?.();
-  unlistenMenuQuit?.();
+  detachWindowChrome();
   if (vaultRefreshTimer) window.clearTimeout(vaultRefreshTimer);
   if (autosaveTimer) window.clearInterval(autosaveTimer);
   if (recoveryTimer) window.clearTimeout(recoveryTimer);
-  if (sessionTimer) window.clearTimeout(sessionTimer);
+  cancelSessionSave();
   void saveSessionNow();
   cancelAutoCheck();
   if (searchTimer) window.clearTimeout(searchTimer);
-  if (settingsTimer) {
-    window.clearTimeout(settingsTimer);
-    settingsTimer = undefined;
-    void saveSettingsNow();
-  }
-  for (const timer of toastTimers.values()) window.clearTimeout(timer);
-  toastTimers.clear();
+  disposeSettings();
+  disposeToasts();
   releaseMediaUrls();
 });
 
@@ -3569,112 +2751,44 @@ watch([search, paletteMode], () => {
           </div>
         </template>
 
-        <template v-else-if="modal === 'update-available'">
-          <h2>
-            {{
-              updateStatus === "ready"
-                ? t("updateReadyTitle")
-                : tFormat("updateAvailable", { version: pendingUpdateInfo?.version ?? "" })
-            }}
-          </h2>
-          <p v-if="updateStatus === 'ready'" class="muted">{{ t("updateReadyHint") }}</p>
-          <template v-else>
-            <p class="muted update-notes">
-              {{ formatReleaseNotes(pendingUpdateInfo?.notes ?? "") || t("noReleaseNotes") }}
-            </p>
-            <p v-if="updateStatus === 'available' && updateSizeLabel" class="muted">
-              {{ tFormat("updateSize", { size: updateSizeLabel }) }}
-            </p>
-            <p class="muted">{{ t("updateRestartHint") }}</p>
-          </template>
-          <div v-if="updateStatus === 'downloading'" class="update-progress">
-            <span :style="{ width: `${updateProgress}%` }"></span>
-          </div>
-          <p v-if="updateStatus === 'downloading'" class="muted">
-            {{ updateDownloadLabel }}
-          </p>
-          <p v-else-if="updateStatus === 'ready' && updateSizeLabel" class="muted">
-            {{ tFormat("updateReadySize", { size: updateSizeLabel }) }}
-          </p>
-          <div class="modal-actions">
-            <template v-if="updateStatus === 'available'">
-              <button class="ghost-button" @click="modal = null">{{ t("notNow") }}</button>
-              <button class="primary-button" @click="startUpdateDownload">
-                {{ t("installUpdate") }}
-              </button>
-            </template>
-            <template v-else-if="updateStatus === 'downloading'">
-              <button class="ghost-button" @click="continueUpdateInBackground">
-                {{ t("continueInBackground") }}
-              </button>
-              <button class="ghost-button danger" @click="cancelDownload">
-                {{ t("cancelDownload") }}
-              </button>
-            </template>
-            <template v-else-if="updateStatus === 'ready'">
-              <button class="ghost-button" @click="modal = null">{{ t("notNow") }}</button>
-              <button class="primary-button" @click="installDownloadedUpdate">
-                {{ t("installAndRestart") }}
-              </button>
-            </template>
-            <button v-else-if="updateStatus === 'installing'" class="primary-button" disabled>
-              {{ t("installAndRestart") }}
-            </button>
-          </div>
-        </template>
+        <UpdateDialog
+          v-else-if="modal === 'update-available'"
+          :language="language"
+          :status="updateStatus"
+          :version="pendingUpdateInfo?.version ?? ''"
+          :notes="pendingUpdateInfo?.notes ?? ''"
+          :size-label="updateSizeLabel"
+          :download-label="updateDownloadLabel"
+          :progress="updateProgress"
+          @close="modal = null"
+          @download="startUpdateDownload"
+          @background="continueUpdateInBackground"
+          @cancel="cancelDownload"
+          @install="installDownloadedUpdate"
+        />
+        <RecoveryDialog
+          v-else-if="modal === 'recovery'"
+          :language="language"
+          :count="recoveryPrompt?.entries.length ?? 0"
+          @restore="restoreRecovery"
+          @discard="discardRecovery"
+        />
 
-        <template v-else-if="modal === 'recovery'">
-          <h2>{{ t("recoveryTitle") }}</h2>
-          <p class="muted">
-            {{ tFormat("recoveryHint", { count: recoveryPrompt?.entries.length ?? 0 }) }}
-          </p>
-          <div class="modal-actions">
-            <button class="ghost-button" @click="discardRecovery">
-              {{ t("recoveryDiscard") }}
-            </button>
-            <button class="primary-button" @click="restoreRecovery">
-              {{ t("recoveryRestore") }}
-            </button>
-          </div>
-        </template>
+        <WhatsNewDialog
+          v-else-if="modal === 'whats-new'"
+          :language="language"
+          :version="whatsNew?.version ?? ''"
+          :notes="whatsNew?.notes ?? ''"
+          @close="modal = null"
+        />
 
-        <template v-else-if="modal === 'whats-new'">
-          <h2>{{ tFormat("whatsNewTitle", { version: whatsNew?.version ?? "" }) }}</h2>
-          <p class="muted update-notes">
-            {{ formatReleaseNotes(whatsNew?.notes ?? "") }}
-          </p>
-          <div class="modal-actions">
-            <button class="primary-button" @click="modal = null">{{ t("gotIt") }}</button>
-          </div>
-        </template>
-
-        <template v-else-if="modal === 'about'">
-          <h2>{{ t("about") }}</h2>
-          <p class="about-version">{{ tFormat("aboutVersion", { version: appVersion }) }}</p>
-          <p>{{ t("aboutDescription") }}</p>
-          <p class="muted">{{ t("aboutPrivacy") }}</p>
-          <div class="about-links">
-            <button class="link-button" @click="openExternalLink('https://github.com/chaairsoft/nodlith')">
-              {{ t("repository") }}
-            </button>
-            <button class="link-button" @click="openExternalLink('https://github.com/chaairsoft/nodlith/releases')">
-              {{ t("releases") }}
-            </button>
-            <button class="link-button" @click="openExternalLink('https://github.com/chaairsoft/nodlith/issues')">
-              {{ t("reportIssue") }}
-            </button>
-            <button class="link-button" @click="openExternalLink('https://github.com/chaairsoft/nodlith/blob/main/LICENSE')">
-              {{ t("license") }}
-            </button>
-          </div>
-          <p class="muted about-meta">
-            {{ tFormat("aboutDeveloper", { developer: "chaairsoft" }) }} ·
-            {{ t("aboutCopyright") }}
-          </p>
-          <div class="modal-actions">
-            <button class="primary-button" @click="modal = null">{{ t("close") }}</button>
-          </div>
-        </template>
+        <AboutDialog
+          v-else-if="modal === 'about'"
+          :language="language"
+          :version="appVersion"
+          @close="modal = null"
+          @open-link="openExternalLink"
+        />
       </div>
     </div>
   </div>
