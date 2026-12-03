@@ -8,9 +8,7 @@ import {
   ref,
   watch,
 } from "vue";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import { invoke } from "@tauri-apps/api/core";
 import Eye from "lucide-vue-next/dist/esm/icons/eye";
 import FilePlus from "lucide-vue-next/dist/esm/icons/file-plus";
 import Copy from "lucide-vue-next/dist/esm/icons/copy";
@@ -55,6 +53,7 @@ import { api } from "./api";
 import { useUpdater } from "./composables/useUpdater";
 import { useToasts } from "./composables/useToasts";
 import { useSession } from "./composables/useSession";
+import { useWindowChrome } from "./composables/useWindowChrome";
 import { ancestorsOf, buildTree, rootDirectories } from "./lib/tree";
 import type { TreeNode as TreeNodeData } from "./lib/tree";
 import {
@@ -245,18 +244,13 @@ const buffers = reactive<Record<string, BufferState>>({});
 const noteModes = reactive<Record<string, ViewMode>>({});
 const modal = ref<Modal>(null);
 const pendingClose = ref<NoteMeta | null>(null);
-let unlistenClose: (() => void) | null = null;
 let searchTimer: number | undefined;
 let vaultRefreshTimer: number | undefined;
 let autosaveTimer: number | undefined;
 let recoveryTimer: number | undefined;
 let recoveryChecked = false;
-let recoverySuppressed = false;
 let autosaveNotified = false;
 let unlistenVault: (() => void) | null = null;
-let unlistenMenuAbout: (() => void) | null = null;
-let unlistenMenuSettings: (() => void) | null = null;
-let unlistenMenuQuit: (() => void) | null = null;
 
 const html = computed(() => renderMarkdown(content.value));
 const previewBody = ref<HTMLElement | null>(null);
@@ -428,6 +422,37 @@ const {
   },
 });
 let settingsTimer: number | undefined;
+
+const {
+  recoverySuppressed,
+  attach: attachWindowChrome,
+  detach: detachWindowChrome,
+  windowAction,
+  requestClose,
+  quitApplication,
+  discardAndQuit,
+} = useWindowChrome({
+  isTauri: isTauriRuntime,
+  dirtyAny,
+  openQuit: () => {
+    modal.value = "quit";
+  },
+  openAbout: () => {
+    modal.value = "about";
+  },
+  openSettings: () => {
+    view.value = "settings";
+  },
+  flushSettings: () => {
+    if (settingsTimer) {
+      window.clearTimeout(settingsTimer);
+      settingsTimer = undefined;
+    }
+  },
+  saveSession: saveSessionNow,
+  saveRecovery: saveRecoveryNow,
+  saveSettings: saveSettingsNow,
+});
 
 function currentSettings(): UiSettings {
   return {
@@ -918,7 +943,7 @@ async function loadVault(path?: string) {
         await openNote(summary.notes[0]);
       }
     }
-    recoverySuppressed = false;
+    recoverySuppressed.value = false;
     autosaveNotified = false;
     await checkRecovery();
     restartAutosave();
@@ -2161,48 +2186,6 @@ function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-function detectPlatform(): string {
-  if (typeof navigator === "undefined") return "unknown";
-  const agent = navigator.userAgent;
-  if (/mac/i.test(agent)) return "macos";
-  if (/win/i.test(agent)) return "windows";
-  return "linux";
-}
-
-// The user agent is already correct in the webview; the command below confirms
-// it. Setting the class here avoids a frame where macOS shows the custom
-// window buttons before the native traffic lights.
-if (typeof document !== "undefined") {
-  document.documentElement.dataset.os = detectPlatform();
-}
-
-async function windowAction(action: "minimize" | "maximize") {
-  if (!isTauriRuntime()) return;
-  const win = getCurrentWindow();
-  if (action === "minimize") await win.minimize();
-  if (action === "maximize") await win.toggleMaximize();
-}
-
-async function requestClose() {
-  if (dirtyAny.value) {
-    modal.value = "quit";
-    return;
-  }
-  await quitApplication();
-}
-
-async function quitApplication() {
-  if (!isTauriRuntime()) return;
-  if (settingsTimer) {
-    window.clearTimeout(settingsTimer);
-    settingsTimer = undefined;
-  }
-  await saveSessionNow();
-  if (!recoverySuppressed) await saveRecoveryNow();
-  await saveSettingsNow();
-  await invoke("quit_app");
-}
-
 function beginResize(kind: "sidebar" | "inspector", event: PointerEvent) {
   event.preventDefault();
   const startX = event.clientX;
@@ -2309,12 +2292,6 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-function discardAndQuit() {
-  recoverySuppressed = true;
-  void api.clearRecovery().catch(() => {});
-  void quitApplication();
-}
-
 watch(
   language,
   (value) => {
@@ -2407,29 +2384,8 @@ onMounted(async () => {
     unlistenVault = await listen<VaultChange>("vault:changed", (event) => {
       void onVaultChanged(event.payload);
     });
-    unlistenClose = await getCurrentWindow().onCloseRequested((event) => {
-      if (dirtyAny.value) {
-        event.preventDefault();
-        modal.value = "quit";
-      }
-    });
-    unlistenMenuAbout = await listen("menu://about", () => {
-      modal.value = "about";
-    });
-    unlistenMenuSettings = await listen("menu://settings", () => {
-      view.value = "settings";
-    });
-    unlistenMenuQuit = await listen("menu://quit", () => {
-      void requestClose();
-    });
   }
-  try {
-    document.documentElement.dataset.os = isTauriRuntime()
-      ? await api.platform()
-      : detectPlatform();
-  } catch {
-    document.documentElement.dataset.os = detectPlatform();
-  }
+  await attachWindowChrome();
   await nextTick();
   await loadSettings();
   await loadVault();
@@ -2445,10 +2401,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("blur", onWindowBlur);
   window.removeEventListener("focus", onWindowFocus);
   unlistenVault?.();
-  unlistenClose?.();
-  unlistenMenuAbout?.();
-  unlistenMenuSettings?.();
-  unlistenMenuQuit?.();
+  detachWindowChrome();
   if (vaultRefreshTimer) window.clearTimeout(vaultRefreshTimer);
   if (autosaveTimer) window.clearInterval(autosaveTimer);
   if (recoveryTimer) window.clearTimeout(recoveryTimer);
