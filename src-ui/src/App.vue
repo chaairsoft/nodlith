@@ -10,7 +10,7 @@ import {
 } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import Eye from "lucide-vue-next/dist/esm/icons/eye";
 import FilePlus from "lucide-vue-next/dist/esm/icons/file-plus";
 import Copy from "lucide-vue-next/dist/esm/icons/copy";
@@ -33,8 +33,6 @@ import Sun from "lucide-vue-next/dist/esm/icons/sun";
 import X from "lucide-vue-next/dist/esm/icons/x";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { getVersion } from "@tauri-apps/api/app";
-import { relaunch } from "@tauri-apps/plugin-process";
 import MarkdownEditor from "./components/editor/MarkdownEditor.vue";
 import FolderPicker from "./components/explorer/FolderPicker.vue";
 import GraphView from "./components/graph/GraphView.vue";
@@ -44,6 +42,7 @@ import AppTitlebar from "./components/layout/AppTitlebar.vue";
 import AboutDialog from "./components/dialogs/AboutDialog.vue";
 import WhatsNewDialog from "./components/dialogs/WhatsNewDialog.vue";
 import RecoveryDialog from "./components/dialogs/RecoveryDialog.vue";
+import UpdateDialog from "./components/dialogs/UpdateDialog.vue";
 import AppSidebar from "./components/layout/AppSidebar.vue";
 import StatusBar from "./components/layout/StatusBar.vue";
 import InspectorPane from "./components/layout/InspectorPane.vue";
@@ -53,7 +52,7 @@ import SettingsView from "./components/views/SettingsView.vue";
 import QuickOpenPalette from "./components/overlays/QuickOpenPalette.vue";
 import ToastStack from "./components/overlays/ToastStack.vue";
 import { api } from "./api";
-import { formatBytes } from "./lib/format";
+import { useUpdater } from "./composables/useUpdater";
 import { ancestorsOf, buildTree, rootDirectories } from "./lib/tree";
 import type { TreeNode as TreeNodeData } from "./lib/tree";
 import { pushToast, removeToast, toastDuration } from "./lib/toasts";
@@ -64,7 +63,6 @@ import {
   resolvePreviewLink,
 } from "./lib/links";
 import { renderMarkdown } from "./lib/markdown";
-import { formatReleaseNotes, updateFailure, updateIssueKey } from "./lib/update";
 import { contentQueryReady } from "./lib/search";
 import { restorableFolders, restorableTabs } from "./lib/session";
 import { externalTabAction } from "./lib/watch";
@@ -89,10 +87,7 @@ import type {
   ToastTone,
   TrashEntry,
   UiSettings,
-  UpdateFailureReason,
   UpdateMode,
-  UpdateProgress,
-  UpdateStatus,
   ViewMode,
   UnresolvedLink,
   VaultChange,
@@ -363,29 +358,63 @@ const updateMode = ref<UpdateMode>("off");
 const autosaveSeconds = ref(0);
 const updatePrompted = ref(false);
 const lastUpdateCheck = ref<number | null>(null);
-const updateChecking = ref(false);
-const updateStatus = ref<UpdateStatus>("idle");
-const updateIssue = ref<UpdateFailureReason | null>(null);
-const updateDetail = ref("");
-const pendingUpdateInfo = ref<{
-  version: string;
-  notes: string;
-  size: number | null;
-  cached: boolean;
-} | null>(null);
 const whatsNew = ref<{ version: string; notes: string } | null>(null);
-const updateDownloading = ref(false);
-const updateBackground = ref(false);
 const externalConflicts = ref<Set<string>>(new Set());
 const missingTabs = ref<Set<string>>(new Set());
 const dataBusy = ref(false);
 const recoveryPrompt = ref<Recovery | null>(null);
 const autosaveBlocked = new Set<string>();
-const updateProgress = ref(0);
-const updateDownloadedBytes = ref(0);
-const updateTotalBytes = ref(0);
-const updateBannerDismissed = ref(false);
-let autoCheckTimer: number | undefined;
+
+const {
+  updateChecking,
+  updateStatus,
+  updateIssue,
+  updateDetail,
+  pendingUpdateInfo,
+  updateProgress,
+  updateBannerDismissed,
+  updateBadge,
+  updateSizeLabel,
+  updateDownloadLabel,
+  initUpdater,
+  cancelAutoCheck,
+  setUpdateMode,
+  enableUpdateChecks,
+  declineUpdateChecks,
+  checkForUpdates,
+  openUpdateDialog,
+  continueUpdateInBackground,
+  startUpdateDownload,
+  cancelDownload,
+  installDownloadedUpdate,
+} = useUpdater({
+  language,
+  appVersion,
+  updaterSupported,
+  updateMode,
+  updatePrompted,
+  lastUpdateCheck,
+  isTauri: isTauriRuntime,
+  notify: setNotice,
+  settingsChanged: scheduleSettingsSave,
+  saveAll: saveAllBuffers,
+  saveSession: saveSessionNow,
+  saveRecovery: saveRecoveryNow,
+  saveSettings: saveSettingsNow,
+  openUpdateDialog: () => {
+    modal.value = "update-available";
+  },
+  openUpdatesWelcome: () => {
+    modal.value = "updates-welcome";
+  },
+  openWhatsNew: (entry) => {
+    whatsNew.value = entry;
+    modal.value = "whats-new";
+  },
+  closeModal: () => {
+    modal.value = null;
+  },
+});
 let settingsTimer: number | undefined;
 
 function currentSettings(): UiSettings {
@@ -507,300 +536,9 @@ async function restoreSession(): Promise<boolean> {
   return true;
 }
 
-function cancelAutoCheck() {
-  if (autoCheckTimer !== undefined) {
-    window.clearTimeout(autoCheckTimer);
-    autoCheckTimer = undefined;
-  }
-}
-
-function scheduleAutoCheck(delay = 10_000) {
-  cancelAutoCheck();
-  if (updateMode.value !== "auto" || !updaterSupported.value) return;
-  const day = 24 * 60 * 60 * 1000;
-  if (lastUpdateCheck.value && Date.now() - lastUpdateCheck.value < day) return;
-  autoCheckTimer = window.setTimeout(() => {
-    autoCheckTimer = undefined;
-    void checkForUpdates(false);
-  }, delay);
-}
-
-/** Show the release notes once after an update, then forget them. */
-function revealWhatsNew() {
-  const raw = localStorage.getItem("nodlith.whatsNew");
-  if (!raw) return;
-  localStorage.removeItem("nodlith.whatsNew");
-  try {
-    const data = JSON.parse(raw) as { version?: unknown; notes?: unknown };
-    if (
-      typeof data.version === "string" &&
-      data.version === appVersion.value &&
-      typeof data.notes === "string" &&
-      data.notes.trim()
-    ) {
-      whatsNew.value = { version: data.version, notes: data.notes };
-      modal.value = "whats-new";
-    }
-  } catch {
-    // A stale or corrupted marker is not worth a message.
-  }
-}
-
-async function initUpdater() {
-  if (!isTauriRuntime()) return;
-  try {
-    appVersion.value = await getVersion();
-  } catch {
-    // Keep the compiled-in fallback.
-  }
-  revealWhatsNew();
-  try {
-    updaterSupported.value = await api.updaterReady();
-  } catch {
-    updaterSupported.value = false;
-  }
-  if (import.meta.env.DEV) {
-    updaterSupported.value = false;
-    updateStatus.value = "disabled";
-    return;
-  }
-  if (!updaterSupported.value) {
-    updateStatus.value = "disabled";
-    return;
-  }
-  if (!updatePrompted.value) {
-    modal.value = "updates-welcome";
-    return;
-  }
-  if (updateMode.value === "auto") scheduleAutoCheck();
-}
-
 function setAutosaveSeconds(seconds: number) {
   autosaveSeconds.value = Math.max(0, Math.min(3600, Math.round(seconds)));
   scheduleSettingsSave();
-}
-
-function setUpdateMode(mode: UpdateMode) {
-  updateMode.value = mode;
-  updatePrompted.value = true;
-  scheduleSettingsSave();
-  if (mode === "auto") scheduleAutoCheck(2000);
-  else cancelAutoCheck();
-}
-
-function enableUpdateChecks() {
-  setUpdateMode("auto");
-  modal.value = null;
-}
-
-function declineUpdateChecks() {
-  setUpdateMode("off");
-  modal.value = null;
-}
-
-async function checkForUpdates(manual = false, showDialog = true) {
-  if (
-    updateStatus.value === "downloading" ||
-    updateStatus.value === "ready" ||
-    updateStatus.value === "installing"
-  ) {
-    return;
-  }
-  if (!updaterSupported.value) {
-    if (manual) setNotice(t("updatesUnavailable"), "warning");
-    return;
-  }
-  if (updateChecking.value) return;
-  updateChecking.value = true;
-  updateStatus.value = "checking";
-  try {
-    const result = await api.checkUpdate();
-    lastUpdateCheck.value = Date.now();
-    scheduleSettingsSave();
-    updateIssue.value = null;
-    updateDetail.value = "";
-    if (result.status === "unpublished") {
-      // Only prereleases are published, so `releases/latest` has no manifest.
-      updateStatus.value = "unpublished";
-      if (manual) setNotice(t("updatesUnpublished"), "warning");
-      return;
-    }
-    if (result.status === "current") {
-      updateStatus.value = "current";
-      pendingUpdateInfo.value = null;
-      updateTotalBytes.value = 0;
-      updateDownloadedBytes.value = 0;
-      if (manual) setNotice(t("upToDate"), "success");
-      return;
-    }
-    pendingUpdateInfo.value = {
-      version: result.version,
-      notes: result.notes,
-      size: result.size,
-      cached: result.cached,
-    };
-    if (result.cached) {
-      updateStatus.value = "ready";
-      updateTotalBytes.value = result.size ?? 0;
-      updateDownloadedBytes.value = result.size ?? 0;
-      updateBannerDismissed.value = false;
-    } else {
-      updateStatus.value = "available";
-    }
-    if (showDialog) modal.value = "update-available";
-  } catch (error) {
-    const failed = updateFailure(error);
-    updateIssue.value = failed.reason;
-    updateDetail.value = failed.detail;
-    updateStatus.value = "error";
-    if (manual) setNotice(t(updateIssueKey(failed.reason)), "error");
-  } finally {
-    updateChecking.value = false;
-  }
-}
-
-const updateBadge = computed(() => {
-  if (updateStatus.value === "downloading") {
-    return tFormat("updateBadgeDownloading", { percent: updateProgress.value });
-  }
-  if (updateStatus.value === "ready") return t("updateReadyBadge");
-  return "";
-});
-
-const updateSizeLabel = computed(() => {
-  const bytes =
-    updateTotalBytes.value ||
-    updateDownloadedBytes.value ||
-    pendingUpdateInfo.value?.size ||
-    0;
-  return bytes > 0 ? formatBytes(bytes) : "";
-});
-
-const updateDownloadLabel = computed(() => {
-  if (updateDownloadedBytes.value === 0) return t("preparingDownload");
-  const downloaded = formatBytes(updateDownloadedBytes.value);
-  if (updateTotalBytes.value > 0) {
-    return tFormat("downloadingUpdateBytes", {
-      downloaded,
-      total: formatBytes(updateTotalBytes.value),
-      percent: updateProgress.value,
-    });
-  }
-  return tFormat("downloadingUpdateUnknown", { downloaded });
-});
-
-function openUpdateDialog() {
-  if (
-    updateStatus.value === "available" ||
-    updateStatus.value === "downloading" ||
-    updateStatus.value === "ready"
-  ) {
-    modal.value = "update-available";
-  }
-}
-
-function continueUpdateInBackground() {
-  updateBackground.value = true;
-  modal.value = null;
-}
-
-/** Download the update and keep the verified package for installation. */
-async function startUpdateDownload() {
-  if (!pendingUpdateInfo.value || updateStatus.value === "downloading") return;
-  if (dirtyPaths.value.length > 0 && !(await saveAllBuffers())) return;
-
-  updateBackground.value = false;
-  updateStatus.value = "downloading";
-  updateDownloading.value = true;
-  updateProgress.value = 0;
-  updateDownloadedBytes.value = 0;
-  updateTotalBytes.value = 0;
-  updateBannerDismissed.value = false;
-
-  let downloaded = 0;
-  let total = 0;
-  const channel = new Channel<UpdateProgress>();
-  channel.onmessage = (event) => {
-    if (event.event === "started") {
-      downloaded = 0;
-      total = event.contentLength ?? 0;
-      updateProgress.value = 0;
-      updateDownloadedBytes.value = 0;
-      updateTotalBytes.value = total;
-    } else if (event.event === "progress") {
-      downloaded += event.chunkLength;
-      updateDownloadedBytes.value = downloaded;
-      if (total > 0) {
-        updateProgress.value = Math.min(99, Math.round((downloaded / total) * 100));
-      }
-    } else {
-      updateProgress.value = 100;
-      if (total > 0) updateDownloadedBytes.value = total;
-    }
-  };
-
-  try {
-    await api.downloadUpdate(channel);
-    updateStatus.value = "ready";
-    updateBannerDismissed.value = false;
-    if (!updateBackground.value) {
-      modal.value = "update-available";
-    }
-  } catch (error) {
-    const failed = updateFailure(error);
-    if (failed.reason === "cancelled") {
-      updateStatus.value = "idle";
-      pendingUpdateInfo.value = null;
-      updateBackground.value = false;
-      updateDownloadedBytes.value = 0;
-      updateTotalBytes.value = 0;
-      setNotice(t("updateCancelled"), "warning");
-      void checkForUpdates(false, false);
-      return;
-    }
-    updateIssue.value = failed.reason;
-    updateDetail.value = failed.detail;
-    updateStatus.value = "error";
-    setNotice(t("updatesDownloadFailed"), "error");
-  } finally {
-    updateDownloading.value = false;
-  }
-}
-
-async function cancelDownload() {
-  try {
-    await api.cancelUpdate();
-  } catch {
-    // The download command reports the cancellation; nothing else to do.
-  }
-}
-
-async function installDownloadedUpdate() {
-  // An update relaunches the app, so it must not carry unsaved work away.
-  if (dirtyPaths.value.length > 0 && !(await saveAllBuffers())) return;
-  await saveSessionNow();
-  await saveRecoveryNow();
-  await saveSettingsNow();
-  if (pendingUpdateInfo.value) {
-    localStorage.setItem(
-      "nodlith.whatsNew",
-      JSON.stringify({
-        version: pendingUpdateInfo.value.version,
-        notes: pendingUpdateInfo.value.notes,
-      }),
-    );
-  }
-  updateStatus.value = "installing";
-  try {
-    await api.installDownloaded();
-    await relaunch();
-  } catch (error) {
-    const failed = updateFailure(error);
-    updateIssue.value = failed.reason;
-    updateDetail.value = failed.detail;
-    updateStatus.value = "error";
-    setNotice(t("updatesDownloadFailed"), "error");
-  }
 }
 
 function markTab(set: Set<string>, path: string, present: boolean): Set<string> {
@@ -3572,60 +3310,21 @@ watch([search, paletteMode], () => {
           </div>
         </template>
 
-        <template v-else-if="modal === 'update-available'">
-          <h2>
-            {{
-              updateStatus === "ready"
-                ? t("updateReadyTitle")
-                : tFormat("updateAvailable", { version: pendingUpdateInfo?.version ?? "" })
-            }}
-          </h2>
-          <p v-if="updateStatus === 'ready'" class="muted">{{ t("updateReadyHint") }}</p>
-          <template v-else>
-            <p class="muted update-notes">
-              {{ formatReleaseNotes(pendingUpdateInfo?.notes ?? "") || t("noReleaseNotes") }}
-            </p>
-            <p v-if="updateStatus === 'available' && updateSizeLabel" class="muted">
-              {{ tFormat("updateSize", { size: updateSizeLabel }) }}
-            </p>
-            <p class="muted">{{ t("updateRestartHint") }}</p>
-          </template>
-          <div v-if="updateStatus === 'downloading'" class="update-progress">
-            <span :style="{ width: `${updateProgress}%` }"></span>
-          </div>
-          <p v-if="updateStatus === 'downloading'" class="muted">
-            {{ updateDownloadLabel }}
-          </p>
-          <p v-else-if="updateStatus === 'ready' && updateSizeLabel" class="muted">
-            {{ tFormat("updateReadySize", { size: updateSizeLabel }) }}
-          </p>
-          <div class="modal-actions">
-            <template v-if="updateStatus === 'available'">
-              <button class="ghost-button" @click="modal = null">{{ t("notNow") }}</button>
-              <button class="primary-button" @click="startUpdateDownload">
-                {{ t("installUpdate") }}
-              </button>
-            </template>
-            <template v-else-if="updateStatus === 'downloading'">
-              <button class="ghost-button" @click="continueUpdateInBackground">
-                {{ t("continueInBackground") }}
-              </button>
-              <button class="ghost-button danger" @click="cancelDownload">
-                {{ t("cancelDownload") }}
-              </button>
-            </template>
-            <template v-else-if="updateStatus === 'ready'">
-              <button class="ghost-button" @click="modal = null">{{ t("notNow") }}</button>
-              <button class="primary-button" @click="installDownloadedUpdate">
-                {{ t("installAndRestart") }}
-              </button>
-            </template>
-            <button v-else-if="updateStatus === 'installing'" class="primary-button" disabled>
-              {{ t("installAndRestart") }}
-            </button>
-          </div>
-        </template>
-
+        <UpdateDialog
+          v-else-if="modal === 'update-available'"
+          :language="language"
+          :status="updateStatus"
+          :version="pendingUpdateInfo?.version ?? ''"
+          :notes="pendingUpdateInfo?.notes ?? ''"
+          :size-label="updateSizeLabel"
+          :download-label="updateDownloadLabel"
+          :progress="updateProgress"
+          @close="modal = null"
+          @download="startUpdateDownload"
+          @background="continueUpdateInBackground"
+          @cancel="cancelDownload"
+          @install="installDownloadedUpdate"
+        />
         <RecoveryDialog
           v-else-if="modal === 'recovery'"
           :language="language"
