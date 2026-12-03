@@ -41,6 +41,7 @@ import GraphView from "./components/graph/GraphView.vue";
 import FolderMap from "./components/graph/FolderMap.vue";
 import EmptyState from "./components/common/EmptyState.vue";
 import AppTitlebar from "./components/layout/AppTitlebar.vue";
+import AboutDialog from "./components/dialogs/AboutDialog.vue";
 import AppSidebar from "./components/layout/AppSidebar.vue";
 import StatusBar from "./components/layout/StatusBar.vue";
 import InspectorPane from "./components/layout/InspectorPane.vue";
@@ -3648,33 +3649,13 @@ watch([search, paletteMode], () => {
           </div>
         </template>
 
-        <template v-else-if="modal === 'about'">
-          <h2>{{ t("about") }}</h2>
-          <p class="about-version">{{ tFormat("aboutVersion", { version: appVersion }) }}</p>
-          <p>{{ t("aboutDescription") }}</p>
-          <p class="muted">{{ t("aboutPrivacy") }}</p>
-          <div class="about-links">
-            <button class="link-button" @click="openExternalLink('https://github.com/chaairsoft/nodlith')">
-              {{ t("repository") }}
-            </button>
-            <button class="link-button" @click="openExternalLink('https://github.com/chaairsoft/nodlith/releases')">
-              {{ t("releases") }}
-            </button>
-            <button class="link-button" @click="openExternalLink('https://github.com/chaairsoft/nodlith/issues')">
-              {{ t("reportIssue") }}
-            </button>
-            <button class="link-button" @click="openExternalLink('https://github.com/chaairsoft/nodlith/blob/main/LICENSE')">
-              {{ t("license") }}
-            </button>
-          </div>
-          <p class="muted about-meta">
-            {{ tFormat("aboutDeveloper", { developer: "chaairsoft" }) }} ·
-            {{ t("aboutCopyright") }}
-          </p>
-          <div class="modal-actions">
-            <button class="primary-button" @click="modal = null">{{ t("close") }}</button>
-          </div>
-        </template>
+        <AboutDialog
+          v-else-if="modal === 'about'"
+          :language="language"
+          :version="appVersion"
+          @close="modal = null"
+          @open-link="openExternalLink"
+        />
       </div>
     </div>
   </div>
