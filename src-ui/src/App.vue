@@ -53,9 +53,9 @@ import QuickOpenPalette from "./components/overlays/QuickOpenPalette.vue";
 import ToastStack from "./components/overlays/ToastStack.vue";
 import { api } from "./api";
 import { useUpdater } from "./composables/useUpdater";
+import { useToasts } from "./composables/useToasts";
 import { ancestorsOf, buildTree, rootDirectories } from "./lib/tree";
 import type { TreeNode as TreeNodeData } from "./lib/tree";
-import { pushToast, removeToast, toastDuration } from "./lib/toasts";
 import {
   imageMimeType,
   normalizeRelative,
@@ -83,8 +83,6 @@ import type {
   Session,
   TagGroup,
   Theme,
-  ToastMessage,
-  ToastTone,
   TrashEntry,
   UiSettings,
   UpdateMode,
@@ -197,9 +195,12 @@ const modifiedMillis = ref<number | null>(null);
 const truncated = ref(false);
 const readOnly = ref(false);
 const loading = ref(false);
-const toasts = ref<ToastMessage[]>([]);
-let toastCounter = 0;
-const toastTimers = new Map<number, number>();
+const {
+  toasts,
+  notify: setNotice,
+  dismiss: dismissToast,
+  dispose: disposeToasts,
+} = useToasts();
 const vaultError = ref("");
 const search = ref("");
 const quickOpen = ref(false);
@@ -917,33 +918,6 @@ async function loadSettings() {
   } finally {
     settingsLoaded.value = true;
   }
-}
-
-function dismissToast(id: number) {
-  const timer = toastTimers.get(id);
-  if (timer !== undefined) window.clearTimeout(timer);
-  toastTimers.delete(id);
-  toasts.value = removeToast(toasts.value, id);
-}
-
-function setNotice(message: string, tone: ToastTone = "info") {
-  if (!message) return;
-  const id = ++toastCounter;
-  const { toasts: next, dropped } = pushToast(toasts.value, {
-    id,
-    message,
-    tone,
-  });
-  for (const toast of dropped) {
-    const timer = toastTimers.get(toast.id);
-    if (timer !== undefined) window.clearTimeout(timer);
-    toastTimers.delete(toast.id);
-  }
-  toasts.value = next;
-  toastTimers.set(
-    id,
-    window.setTimeout(() => dismissToast(id), toastDuration(tone)),
-  );
 }
 
 function errorMessage(error: unknown): string {
@@ -2556,8 +2530,7 @@ onBeforeUnmount(() => {
     settingsTimer = undefined;
     void saveSettingsNow();
   }
-  for (const timer of toastTimers.values()) window.clearTimeout(timer);
-  toastTimers.clear();
+  disposeToasts();
   releaseMediaUrls();
 });
 
