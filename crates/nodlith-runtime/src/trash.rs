@@ -179,7 +179,30 @@ impl TrashStore {
 
     /// Restore an entry to its original path, adding a suffix on conflict.
     pub fn restore(&self, vault_root: &Path, id: &str) -> Result<String, RuntimeError> {
+        self.restore_inner(vault_root, id, true)
+    }
+
+    /// Restore an entry exactly where it came from, refusing to overwrite a
+    /// path that now exists. Undo uses this instead of [`Self::restore`].
+    pub fn restore_exact(&self, vault_root: &Path, id: &str) -> Result<String, RuntimeError> {
+        self.restore_inner(vault_root, id, false)
+    }
+
+    fn restore_inner(
+        &self,
+        vault_root: &Path,
+        id: &str,
+        unique_on_conflict: bool,
+    ) -> Result<String, RuntimeError> {
         let meta = self.meta_for(vault_root, id)?;
+        if !unique_on_conflict && !self.payload_path(id).exists() {
+            return Err(RuntimeError::UndoUnavailable {
+                reason: format!(
+                    "Cannot undo: the trash entry for “{}” is no longer available.",
+                    meta.name
+                ),
+            });
+        }
         let original = PathBuf::from(&meta.original_path);
         let name = original
             .file_name()
@@ -202,6 +225,11 @@ impl TrashStore {
 
         let mut target = canonical_parent.join(name);
         if target.exists() {
+            if !unique_on_conflict {
+                return Err(RuntimeError::AlreadyExists {
+                    path: target.display().to_string(),
+                });
+            }
             target = unique_restore_path(&target, meta.kind);
         }
 

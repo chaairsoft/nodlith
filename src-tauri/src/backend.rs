@@ -5,7 +5,7 @@ use nodlith_core::dto::{
     GraphDto, NoteDocumentDto, NoteSummaryDto, SavedNoteDto, SearchHitDto, TagGroupDto,
     UnresolvedLinkDto, VaultSummaryDto,
 };
-use nodlith_runtime::{RuntimeError, SharedWorkspace, TrashEntryDto};
+use nodlith_runtime::{RuntimeError, SharedWorkspace, TrashEntryDto, UndoOutcomeDto};
 use nodlith_settings::{Recovery, RecoveryStore, Session, SessionStore, Settings, SettingsStore};
 use nodlith_storage::archive::{self, ExportSummary, ImportSummary};
 use nodlith_storage::watcher::{VaultEvent, VaultWatcher};
@@ -260,6 +260,15 @@ pub fn rename_entry(
     name: String,
 ) -> Result<String, RuntimeError> {
     state.lock()?.rename_entry(Path::new(&path), &name)
+}
+
+#[tauri::command]
+pub fn undo_last(
+    app: AppHandle,
+    state: State<'_, SharedWorkspace>,
+) -> Result<Option<UndoOutcomeDto>, RuntimeError> {
+    let trash = trash_root(&app)?;
+    state.lock()?.undo_last(&trash)
 }
 
 fn trash_root(app: &AppHandle) -> Result<PathBuf, RuntimeError> {

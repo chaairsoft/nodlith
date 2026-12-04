@@ -15,6 +15,7 @@ export interface ShortcutDeps {
   modal: Ref<unknown>;
   pendingClose: Ref<NoteMeta | null>;
   save: () => Promise<boolean>;
+  undo: () => Promise<boolean>;
   closeTab: (note: NoteMeta) => void;
   pickVault: () => void;
   openNewNote: () => void;
@@ -84,6 +85,10 @@ export function useShortcuts(deps: ShortcutDeps) {
     } else if (mod && event.shiftKey && key === "i") {
       event.preventDefault();
       deps.inspectorOpen.value = !deps.inspectorOpen.value;
+    } else if (mod && !event.shiftKey && key === "z" && !editorHasFocus()) {
+      // Inside the editor, leave Ctrl/Cmd+Z to the editor's own undo.
+      event.preventDefault();
+      void deps.undo();
     } else if (mod && key === "s") {
       event.preventDefault();
       void deps.save();

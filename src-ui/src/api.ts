@@ -13,6 +13,7 @@ import type {
   TagGroup,
   TrashEntry,
   UiSettings,
+  UndoOutcome,
   UpdateCheck,
   UpdateProgress,
   VaultSummary,
@@ -45,6 +46,7 @@ export const api = {
     invoke<string>("move_entry", { path, destination }),
   renameEntry: (path: string, name: string) =>
     invoke<string>("rename_entry", { path, name }),
+  undoLast: () => invoke<UndoOutcome | null>("undo_last"),
   trashFolder: (path: string) => invoke<TrashEntry>("trash_folder", { path }),
   listTrash: () => invoke<TrashEntry[]>("list_trash"),
   restoreTrash: (id: string) => invoke<string>("restore_trash", { id }),

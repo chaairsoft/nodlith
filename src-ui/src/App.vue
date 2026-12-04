@@ -137,6 +137,7 @@ const {
   refreshVault,
   confirmDelete,
   confirmRename,
+  undoLast,
   revealActiveNote,
   collapseAllFolders,
   toggleDir,
@@ -318,6 +319,8 @@ function errorMessage(error: unknown): string {
       return `Already exists: ${err.path}`;
     case "noteNameInvalid":
       return err.reason;
+    case "undoUnavailable":
+      return err.reason;
     case "io":
       return `${err.path}: ${err.detail}`;
     case "internal":
@@ -359,6 +362,7 @@ function isTauriRuntime(): boolean {
       @open-quick-open="openQuickOpen()"
       @new-note="openNewNote"
       @new-folder="openNewFolder(null)"
+      @undo="undoLast"
       @pick-vault="pickVault"
       @toggle-language="toggleLanguage"
       @toggle-theme="toggleTheme"

@@ -104,6 +104,7 @@ pub fn run() {
             backend::create_folder,
             backend::move_entry,
             backend::rename_entry,
+            backend::undo_last,
             backend::read_media,
             backend::open_location,
             backend::search,

@@ -10,6 +10,7 @@ import PanelRightOpen from "lucide-vue-next/dist/esm/icons/panel-right-open";
 import FilePlus from "lucide-vue-next/dist/esm/icons/file-plus";
 import Search from "lucide-vue-next/dist/esm/icons/search";
 import Sun from "lucide-vue-next/dist/esm/icons/sun";
+import Undo2 from "lucide-vue-next/dist/esm/icons/undo-2";
 import { translate, translateFormat, type MessageKey } from "../../lib/i18n";
 import type { Language, Theme, UpdateStatus } from "../../types";
 
@@ -32,6 +33,7 @@ defineEmits<{
   "open-quick-open": [];
   "new-note": [];
   "new-folder": [];
+  undo: [];
   "pick-vault": [];
   "toggle-language": [];
   "toggle-theme": [];
@@ -100,6 +102,15 @@ const tFormat = (key: MessageKey, values: Record<string, string | number>) =>
       @click="$emit('new-folder')"
     >
       <FolderPlus :size="17" />
+    </button>
+    <button
+      v-if="hasVault"
+      class="icon-button"
+      :title="t('undo')"
+      :aria-label="t('undo')"
+      @click="$emit('undo')"
+    >
+      <Undo2 :size="17" />
     </button>
     <button
       v-if="hasVault"

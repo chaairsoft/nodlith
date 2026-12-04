@@ -601,6 +601,42 @@ export function useExplorer(deps: ExplorerDeps) {
     }
   }
 
+  /**
+   * Reverse the last delete, rename, or move. Dirty buffers are saved first
+   * because a rename or move remaps open tabs onto the restored paths.
+   */
+  async function undoLast(): Promise<boolean> {
+    if (deps.dirtyAny.value && !(await deps.saveAllBuffers())) return false;
+    try {
+      const outcome = await api.undoLast();
+      if (!outcome) {
+        deps.notify(deps.t("nothingToUndo"));
+        return false;
+      }
+      if (
+        (outcome.kind === "rename" || outcome.kind === "move") &&
+        outcome.fromPath &&
+        outcome.toPath
+      ) {
+        remapOpenEntries(outcome.fromPath, outcome.toPath, outcome.isDir);
+      }
+      await refreshVault();
+      await reloadOpenBuffers();
+      if (outcome.kind === "delete") {
+        if (deps.view.value === "trash") await deps.loadTrash();
+        deps.notify(deps.t("undoDeleted"), "success");
+      } else if (outcome.kind === "rename") {
+        deps.notify(deps.t("undoRenamed"), "success");
+      } else {
+        deps.notify(deps.t("undoMoved"), "success");
+      }
+      return true;
+    } catch (error) {
+      deps.notify(deps.errorMessage(error), "error");
+      return false;
+    }
+  }
+
   async function revealActiveNote() {
     const note = active.value;
     if (!note) return;
@@ -669,6 +705,7 @@ export function useExplorer(deps: ExplorerDeps) {
     remapOpenEntries,
     reloadOpenBuffers,
     confirmRename,
+    undoLast,
     revealActiveNote,
     collapseAllFolders,
     toggleDir,

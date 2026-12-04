@@ -58,6 +58,18 @@ export interface FontOption {
   stack: string;
 }
 
+/** A delete, rename, or move that the runtime can reverse. */
+export type UndoKind = "delete" | "rename" | "move";
+
+export interface UndoOutcome {
+  kind: UndoKind;
+  /** The path before undo, when the entry still exists there. */
+  fromPath: string | null;
+  /** The path restored by undo. */
+  toPath: string | null;
+  isDir: boolean;
+}
+
 export interface TrashEntry {
   id: string;
   name: string;
@@ -148,6 +160,7 @@ export type AppError =
   | { kind: "writeConflict"; path: string }
   | { kind: "alreadyExists"; path: string }
   | { kind: "noteNameInvalid"; reason: string }
+  | { kind: "undoUnavailable"; reason: string }
   | { kind: "internal"; detail: string };
 
 export interface UiSettings {

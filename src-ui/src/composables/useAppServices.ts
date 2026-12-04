@@ -304,6 +304,7 @@ export function useAppServices(deps: AppServicesDeps) {
     modal,
     pendingClose,
     save: notesApi.save,
+    undo: explorer.undoLast,
     closeTab: notesApi.closeTab,
     pickVault: () => vaultApi.pickVault(),
     openNewNote: explorer.openNewNote,

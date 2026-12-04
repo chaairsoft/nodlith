@@ -94,6 +94,7 @@ const mocks = vi.hoisted(() => {
       createFolder: vi.fn(async () => ""),
       moveEntry: vi.fn(async () => ""),
       renameEntry: vi.fn(async () => ""),
+      undoLast: vi.fn(async () => null),
       trashFolder: vi.fn(async () => ({})),
       listTrash: vi.fn(async () => []),
       restoreTrash: vi.fn(async () => ""),
@@ -200,6 +201,7 @@ describe("App note lifecycle", () => {
     mocks.api.readSession.mockResolvedValue(null);
     mocks.api.readSettings.mockResolvedValue(null);
     mocks.api.readRecovery.mockResolvedValue(null);
+    mocks.api.undoLast.mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -222,6 +224,21 @@ describe("App note lifecycle", () => {
     expect(wrapper.find(".note-heading h1").text()).toBe("Beta");
     expect(mocks.api.readNote).toHaveBeenCalledWith("/vault/beta.md");
     expect(wrapper.findAll(".tab")).toHaveLength(2);
+
+    wrapper.unmount();
+  });
+
+  it("undoes the last structure change outside the editor", async () => {
+    const wrapper = await mountApp();
+    (document.activeElement as HTMLElement | null)?.blur();
+
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "z", ctrlKey: true }),
+    );
+    await settle();
+
+    expect(mocks.api.undoLast).toHaveBeenCalledTimes(1);
+    expect(wrapper.text()).toContain("Nothing to undo.");
 
     wrapper.unmount();
   });
