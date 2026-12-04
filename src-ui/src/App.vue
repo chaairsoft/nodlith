@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import {
-  computed,
   nextTick,
   onBeforeUnmount,
   onMounted,
@@ -30,7 +29,6 @@ import { useWindowChrome } from "./composables/useWindowChrome";
 import { usePanelResize } from "./composables/usePanelResize";
 import { useShortcuts } from "./composables/useShortcuts";
 import { useViews } from "./composables/useViews";
-import { createWorkspace, type Workspace } from "./workspace";
 import { useSettings } from "./composables/useSettings";
 import { useNotes } from "./composables/useNotes";
 import { useEditor } from "./composables/useEditor";
@@ -38,9 +36,9 @@ import { useExplorer } from "./composables/useExplorer";
 import { useVault } from "./composables/useVault";
 import { useAppearance } from "./composables/useAppearance";
 import { useTabs } from "./composables/useTabs";
+import { useWorkspaceState } from "./composables/useWorkspaceState";
 import { useRecovery } from "./composables/useRecovery";
 import { useAppCommands } from "./composables/useAppCommands";
-import { buildTree } from "./lib/tree";
 import { contentQueryReady } from "./lib/search";
 import type {
   AppError,
@@ -82,7 +80,18 @@ const view = ref<View>("notes");
 const lastMode = ref<ViewMode>(
   localStorage.getItem("nodlith.viewMode") === "preview" ? "preview" : "edit",
 );
-const workspace: Workspace = createWorkspace();
+const {
+  workspace,
+  search,
+  dirty,
+  dirtyPaths,
+  dirtyAny,
+  tree,
+  activeLines,
+  activeBytes,
+  quickResults,
+  noteFontFamily,
+} = useWorkspaceState(latinStack, arabicStack);
 const {
   vault,
   notes,
@@ -90,11 +99,8 @@ const {
   active,
   tabs,
   mode,
-  content,
-  savedContent,
   backlinks,
   unresolved,
-  buffers,
   noteModes,
 } = workspace;
 const editorRef = ref<InstanceType<typeof MarkdownEditor> | null>(null);
@@ -113,7 +119,6 @@ const {
   dismiss: dismissToast,
   dispose: disposeToasts,
 } = useToasts();
-const search = ref("");
 const quickOpen = ref(false);
 const paletteMode = ref<SearchMode>("files");
 
@@ -121,39 +126,6 @@ const paletteMode = ref<SearchMode>("files");
 const modal = ref<Modal>(null);
 const pendingClose = ref<NoteMeta | null>(null);
 let searchTimer: number | undefined;
-
-const dirty = computed(() => {
-  if (!active.value) return false;
-  const buffer = buffers[active.value.path];
-  return buffer ? buffer.content !== buffer.saved : content.value !== savedContent.value;
-});
-const dirtyPaths = computed(() =>
-  Object.entries(buffers)
-    .filter(([, buffer]) => buffer.content !== buffer.saved)
-    .map(([path]) => path),
-);
-const dirtyAny = computed(() => dirtyPaths.value.length > 0);
-// Quick-open filtering only affects the palette. The explorer always shows the
-// whole vault, so typing a query never hides files from the tree.
-const paletteNotes = computed(() => {
-  const query = search.value.trim().toLowerCase();
-  if (!query) return notes.value;
-  return notes.value.filter(
-    (note) =>
-      note.title.toLowerCase().includes(query) ||
-      note.relative.toLowerCase().includes(query),
-  );
-});
-const tree = computed(() =>
-  buildTree(notes.value, vault.value?.folders ?? []),
-);
-const activeLines = computed(() => content.value.split("\n").length);
-const activeBytes = computed(() => new TextEncoder().encode(content.value).length);
-const quickResults = computed(() => paletteNotes.value.slice(0, 60));
-const noteFontFamily = computed(
-  () =>
-    `${latinStack.value}, ${arabicStack.value}, "Noto Sans Arabic", system-ui, sans-serif`,
-);
 
 const appVersion = ref("0.4.0");
 const updaterSupported = ref(false);
