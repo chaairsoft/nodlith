@@ -1456,6 +1456,26 @@ mod tests {
     }
 
     #[test]
+    fn undo_reports_a_purged_trash_entry() {
+        let root = temp_vault();
+        let trash = root.join(".trash-test");
+        let mut workspace = Workspace::default();
+        workspace.open(&root).expect("open temp vault");
+
+        let entry = workspace
+            .trash_note(&root.join("notes/Second.md"), &trash)
+            .expect("trash note");
+        workspace
+            .purge_trash(&trash, &entry.id)
+            .expect("purge entry");
+
+        let error = workspace.undo_last(&trash).expect_err("must fail");
+        assert!(matches!(error, RuntimeError::UndoUnavailable { .. }));
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn undo_restores_a_trashed_folder_tree() {
         let root = temp_vault();
         let trash = root.join(".trash-test");

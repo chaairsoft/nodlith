@@ -194,7 +194,15 @@ impl TrashStore {
         id: &str,
         unique_on_conflict: bool,
     ) -> Result<String, RuntimeError> {
-        let meta = self.meta_for(vault_root, id)?;
+        let meta = match self.meta_for(vault_root, id) {
+            Ok(meta) => meta,
+            Err(_) if !unique_on_conflict => {
+                return Err(RuntimeError::UndoUnavailable {
+                    reason: "Cannot undo: the deleted item is no longer in the trash.".to_string(),
+                });
+            }
+            Err(error) => return Err(error),
+        };
         if !unique_on_conflict && !self.payload_path(id).exists() {
             return Err(RuntimeError::UndoUnavailable {
                 reason: format!(
