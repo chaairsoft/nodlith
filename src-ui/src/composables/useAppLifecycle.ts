@@ -1,6 +1,5 @@
 import { onBeforeUnmount, onMounted, watch, type Ref } from "vue";
-import { contentQueryReady } from "../lib/search";
-import type { SearchHit, SearchMode, ViewMode, VaultSummary } from "../types";
+import type { ViewMode, VaultSummary } from "../types";
 
 export interface AppLifecycleDeps {
   attachAppearance: () => void;
@@ -21,11 +20,6 @@ export interface AppLifecycleDeps {
   disposeSettings: () => void;
   disposeToasts: () => void;
   releaseMediaUrls: () => void;
-  search: Ref<string>;
-  paletteMode: Ref<SearchMode>;
-  searchResults: Ref<SearchHit[]>;
-  searchLoading: Ref<boolean>;
-  runSearch: () => Promise<void>;
   lastMode: Ref<ViewMode>;
   vault: Ref<VaultSummary | null>;
   dirtyAny: Ref<boolean>;
@@ -40,7 +34,6 @@ export interface AppLifecycleDeps {
  * the previous one restored.
  */
 export function useAppLifecycle(deps: AppLifecycleDeps) {
-  let searchTimer: number | undefined;
   let windowBlurred = false;
 
   function onWindowBlur() {
@@ -92,20 +85,9 @@ export function useAppLifecycle(deps: AppLifecycleDeps) {
     deps.cancelSessionSave();
     void deps.saveSessionNow();
     deps.cancelAutoCheck();
-    if (searchTimer) window.clearTimeout(searchTimer);
     deps.disposeSettings();
     deps.disposeToasts();
     deps.releaseMediaUrls();
   });
 
-  watch([deps.search, deps.paletteMode], () => {
-    if (searchTimer) window.clearTimeout(searchTimer);
-    if (deps.paletteMode.value !== "content") return;
-    if (!contentQueryReady(deps.search.value)) {
-      deps.searchResults.value = [];
-      deps.searchLoading.value = false;
-      return;
-    }
-    searchTimer = window.setTimeout(() => void deps.runSearch(), 180);
-  });
 }

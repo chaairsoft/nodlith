@@ -3,17 +3,10 @@ import { ref } from "vue";
 import MarkdownEditor from "./components/editor/MarkdownEditor.vue";
 import AppTitlebar from "./components/layout/AppTitlebar.vue";
 import AppToolbar from "./components/layout/AppToolbar.vue";
-import NoteWorkspace from "./components/layout/NoteWorkspace.vue";
-import GraphPage from "./components/graph/GraphPage.vue";
+import AppBody from "./components/layout/AppBody.vue";
 import ExplorerContextMenu from "./components/explorer/ExplorerContextMenu.vue";
 import DialogHost from "./components/dialogs/DialogHost.vue";
 import type { DialogName } from "./components/dialogs/types";
-import AppSidebar from "./components/layout/AppSidebar.vue";
-import StatusBar from "./components/layout/StatusBar.vue";
-import InspectorPane from "./components/layout/InspectorPane.vue";
-import TagsView from "./components/views/TagsView.vue";
-import TrashView from "./components/views/TrashView.vue";
-import SettingsView from "./components/views/SettingsView.vue";
 import QuickOpenPalette from "./components/overlays/QuickOpenPalette.vue";
 import ToastStack from "./components/overlays/ToastStack.vue";
 import { useUpdater } from "./composables/useUpdater";
@@ -28,6 +21,7 @@ import { useNotes } from "./composables/useNotes";
 import { useEditor } from "./composables/useEditor";
 import { useExplorer } from "./composables/useExplorer";
 import { useVault } from "./composables/useVault";
+import { useQuickOpen } from "./composables/useQuickOpen";
 import { useAppearance } from "./composables/useAppearance";
 import { useTabs } from "./composables/useTabs";
 import { useWorkspaceState } from "./composables/useWorkspaceState";
@@ -38,7 +32,6 @@ import type {
   AppError,
   NoteMeta,
   AppView,
-  SearchMode,
   UpdateMode,
   ViewMode,
 } from "./types";
@@ -113,8 +106,6 @@ const {
   dismiss: dismissToast,
   dispose: disposeToasts,
 } = useToasts();
-const quickOpen = ref(false);
-const paletteMode = ref<SearchMode>("files");
 
 
 const modal = ref<Modal>(null);
@@ -396,26 +387,6 @@ const {
 
 const { beginResize } = usePanelResize({ sidebarWidth, inspectorWidth, dir });
 
-const { onKeydown } = useShortcuts({
-  editor: editorRef,
-  active,
-  view,
-  sidebarOpen,
-  inspectorOpen,
-  explorerMenu,
-  quickOpen,
-  modal,
-  pendingClose,
-  save,
-  closeTab,
-  pickVault: () => pickVault(),
-  openNewNote,
-  toggleMode,
-  openQuickOpen,
-  closeQuickOpen,
-  closeExplorerMenu,
-});
-
 const {
   graph,
   graphMode,
@@ -457,6 +428,40 @@ const {
   openNote,
   refreshVault,
   vaultRelative,
+});
+
+const {
+  quickOpen,
+  paletteMode,
+  openQuickOpen,
+  closeQuickOpen,
+  openQuickResult,
+} = useQuickOpen({
+  search,
+  searchResults,
+  searchLoading,
+  runSearch,
+  openNote,
+});
+
+const { onKeydown } = useShortcuts({
+  editor: editorRef,
+  active,
+  view,
+  sidebarOpen,
+  inspectorOpen,
+  explorerMenu,
+  quickOpen,
+  modal,
+  pendingClose,
+  save,
+  closeTab,
+  pickVault: () => pickVault(),
+  openNewNote,
+  toggleMode,
+  openQuickOpen,
+  closeQuickOpen,
+  closeExplorerMenu,
 });
 
 const {
@@ -549,11 +554,6 @@ useAppLifecycle({
   disposeSettings,
   disposeToasts,
   releaseMediaUrls,
-  search,
-  paletteMode,
-  searchResults,
-  searchLoading,
-  runSearch,
   lastMode,
   vault,
   dirtyAny,
@@ -622,24 +622,6 @@ function errorMessage(error: unknown): string {
   }
 }
 
-function openQuickOpen(mode: SearchMode = "files") {
-  paletteMode.value = mode;
-  quickOpen.value = true;
-}
-
-function closeQuickOpen() {
-  quickOpen.value = false;
-  paletteMode.value = "files";
-  search.value = "";
-  searchResults.value = [];
-  searchLoading.value = false;
-}
-
-function openQuickResult(note: NoteMeta) {
-  closeQuickOpen();
-  void openNote(note);
-}
-
 function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
@@ -680,175 +662,112 @@ function isTauriRuntime(): boolean {
       @install-update="installDownloadedUpdate"
     />
 
-    <div class="body">
-      <AppSidebar
-        v-if="sidebarOpen"
-        :language="language"
-        :width="sidebarWidth"
-        :vault="vault"
-        :notes="notes"
-        :tree="tree"
-        :expanded="expanded"
-        :active-path="active?.path"
-        :loading="loading"
-        :vault-error="vaultError"
-        :view="view"
-        :refreshing="refreshing"
-        @toggle="toggleDir"
-        @open="openNote"
-        @menu="openExplorerMenu"
-        @close-vault="requestCloseVault"
-        @refresh="refreshVault()"
-        @new-note="openNewNote"
-        @new-folder="openNewFolder(null)"
-        @hide="sidebarOpen = false"
-        @notes="view = 'notes'"
-        @tags="showTags"
-        @graph="showGraph"
-        @trash="showTrash"
-        @settings="view = 'settings'"
-        @about="modal = 'about'"
-        @collapse-all="collapseAllFolders"
-        @reveal-active="revealActiveNote"
-        @move-on="moveNodeOn"
-        @move-root="moveNodeToRoot"
-      />
-
-      <div
-        v-if="sidebarOpen"
-        class="resize-handle resize-sidebar"
-        @pointerdown="beginResize('sidebar', $event)"
-      ></div>
-
-      <main class="main">
-        <NoteWorkspace
-          v-if="view === 'notes'"
-          :workspace="workspace"
-          :language="language"
-          :effective-theme="effectiveTheme"
-          :dirty="dirty"
-          :html="html"
-          :active-external="activeExternal"
-          :active-bytes="activeBytes"
-          :active-lines="activeLines"
-          :note-font-family="noteFontFamily"
-          :dragged-tab-path="draggedTabPath"
-          :tab-drop-target="tabDropTarget"
-          :set-editor-ref="setEditorRef"
-          :set-preview-body="setPreviewBody"
-          @open-note="openNote"
-          @close-tab="closeTab"
-          @request-close-all="requestCloseAll"
-          @save="save"
-          @toggle-mode="toggleMode"
-          @keep-editing-missing="keepEditingMissing"
-          @reload-active="reloadActiveFromDisk"
-          @keep-my-version="keepMyVersion"
-          @preview-click="onPreviewClick"
-          @open-new-note="openNewNote"
-          @open-new-folder="openNewFolder(null)"
-          @pick-vault="pickVault"
-          @tabs-pointerdown="onTabsPointerDown"
-          @tabs-click-capture="onTabsClickCapture"
-        />
-
-        <TagsView
-          v-else-if="view === 'tags'"
-          :language="language"
-          :loading="tagsLoading"
-          :groups="tagGroups"
-          @open="openNote"
-        />
-
-        <GraphPage
-          v-else-if="view === 'graph'"
-          :language="language"
-          :notes="notes"
-          :folders="vault?.folders ?? []"
-          :graph="graph"
-          :graph-mode="graphMode"
-          :graph-expanded="graphExpanded"
-          :selected-graph="selectedGraph"
-          :active-path="active?.path"
-          :effective-theme="effectiveTheme"
-          @update:graph-mode="graphMode = $event"
-          @toggle-folder="toggleGraphFolder"
-          @select="selectedGraphNode = $event"
-          @open="openNote"
-          @open-graph-node="openGraphNode"
-          @reveal-graph-node="revealGraphNode"
-          @collapse-folders="collapseGraphFolders"
-        />
-
-        <TrashView
-          v-else-if="view === 'trash'"
-          :language="language"
-          :loading="trashLoading"
-          :has-vault="Boolean(vault)"
-          :entries="trashEntries"
-          @restore="restoreEntry"
-          @purge="requestPurge"
-          @empty="requestEmptyTrash"
-        />
-
-        <SettingsView
-          v-else
-          v-model:language="language"
-          v-model:theme="theme"
-          v-model:latin-font-id="latinFontId"
-          v-model:arabic-font-id="arabicFontId"
-          :vault-root="vault?.root || t('noVault')"
-          :latin-font-options="latinFontOptions"
-          :arabic-font-options="arabicFontOptions"
-          :app-version="appVersion"
-          :updater-supported="updaterSupported"
-          :update-mode="updateMode"
-          :update-checking="updateChecking"
-          :update-status="updateStatus"
-          :update-issue="updateIssue"
-          :update-detail="updateDetail"
-          :update-version="pendingUpdateInfo?.version ?? null"
-          :data-busy="dataBusy"
-          :autosave-seconds="autosaveSeconds"
-          @check-updates="checkForUpdates(true)"
-          @set-update-mode="setUpdateMode"
-          @reset-settings="requestResetSettings"
-          @set-autosave="setAutosaveSeconds"
-          @export-vault="exportVaultArchive"
-          @import-vault="importVaultArchive"
-          @clear-cache="clearCache"
-        />
-      </main>
-
-      <div
-        v-if="inspectorOpen"
-        class="resize-handle resize-inspector"
-        @pointerdown="beginResize('inspector', $event)"
-      ></div>
-
-      <InspectorPane
-        v-if="inspectorOpen"
-        :language="language"
-        :width="inspectorWidth"
-        :has-vault="Boolean(vault)"
-        :active="active"
-        :backlinks="backlinks"
-        :unresolved="unresolved"
-        :bytes="activeBytes"
-        :lines="activeLines"
-        @close="inspectorOpen = false"
-        @open="openNote"
-      />
-    </div>
-
-    <StatusBar
-      :vault-label="vault?.name || t('noVault')"
-      :status-label="active ? (dirty ? t('unsaved') : t('saved')) : t('noNote')"
-      :notes-label="tFormat('notesCount', { count: notes.length })"
-      :theme-label="effectiveTheme === 'dark' ? t('dark') : t('light')"
-      :version="appVersion"
-      :update-label="updateBadge"
-      :update-ready="updateStatus === 'ready'"
+    <AppBody
+      :workspace="workspace"
+      :language="language"
+      :effective-theme="effectiveTheme"
+      :theme="theme"
+      :sidebar-open="sidebarOpen"
+      :inspector-open="inspectorOpen"
+      :sidebar-width="sidebarWidth"
+      :inspector-width="inspectorWidth"
+      :vault="vault"
+      :notes="notes"
+      :tree="tree"
+      :expanded="expanded"
+      :active="active"
+      :loading="loading"
+      :vault-error="vaultError"
+      :view="view"
+      :refreshing="refreshing"
+      :tags-loading="tagsLoading"
+      :tag-groups="tagGroups"
+      :trash-loading="trashLoading"
+      :trash-entries="trashEntries"
+      :graph="graph"
+      :graph-mode="graphMode"
+      :graph-expanded="graphExpanded"
+      :selected-graph="selectedGraph"
+      :dirty="dirty"
+      :html="html"
+      :active-external="activeExternal"
+      :active-bytes="activeBytes"
+      :active-lines="activeLines"
+      :note-font-family="noteFontFamily"
+      :dragged-tab-path="draggedTabPath"
+      :tab-drop-target="tabDropTarget"
+      :set-editor-ref="setEditorRef"
+      :set-preview-body="setPreviewBody"
+      :latin-font-id="latinFontId"
+      :arabic-font-id="arabicFontId"
+      :latin-font-options="latinFontOptions"
+      :arabic-font-options="arabicFontOptions"
+      :app-version="appVersion"
+      :updater-supported="updaterSupported"
+      :update-mode="updateMode"
+      :update-checking="updateChecking"
+      :update-status="updateStatus"
+      :update-issue="updateIssue"
+      :update-detail="updateDetail"
+      :pending-update-version="pendingUpdateInfo?.version ?? null"
+      :data-busy="dataBusy"
+      :autosave-seconds="autosaveSeconds"
+      :backlinks="backlinks"
+      :unresolved="unresolved"
+      :update-badge="updateBadge"
+      @toggle-dir="toggleDir"
+      @open-note="openNote"
+      @open-menu="openExplorerMenu"
+      @close-vault="requestCloseVault"
+      @refresh="refreshVault()"
+      @new-note="openNewNote"
+      @new-folder="openNewFolder(null)"
+      @hide="sidebarOpen = false"
+      @notes="view = 'notes'"
+      @tags="showTags"
+      @graph="showGraph"
+      @trash="showTrash"
+      @settings="view = 'settings'"
+      @about="modal = 'about'"
+      @collapse-all="collapseAllFolders"
+      @reveal-active="revealActiveNote"
+      @move-on="moveNodeOn"
+      @move-root="moveNodeToRoot"
+      @resize="(side, event) => beginResize(side, event)"
+      @close-tab="closeTab"
+      @request-close-all="requestCloseAll"
+      @save="save"
+      @toggle-mode="toggleMode"
+      @keep-editing-missing="keepEditingMissing"
+      @reload-active="reloadActiveFromDisk"
+      @keep-my-version="keepMyVersion"
+      @preview-click="onPreviewClick"
+      @open-new-note="openNewNote"
+      @open-new-folder="openNewFolder(null)"
+      @pick-vault="pickVault"
+      @tabs-pointerdown="onTabsPointerDown"
+      @tabs-click-capture="onTabsClickCapture"
+      @update:graph-mode="graphMode = $event"
+      @toggle-folder="toggleGraphFolder"
+      @select-graph="selectedGraphNode = $event"
+      @open-graph-node="openGraphNode"
+      @reveal-graph-node="revealGraphNode"
+      @collapse-folders="collapseGraphFolders"
+      @restore="restoreEntry"
+      @purge="requestPurge"
+      @empty-trash="requestEmptyTrash"
+      @update:language="language = $event"
+      @update:theme="theme = $event"
+      @update:latin-font-id="latinFontId = $event"
+      @update:arabic-font-id="arabicFontId = $event"
+      @check-updates="checkForUpdates(true)"
+      @set-update-mode="setUpdateMode"
+      @reset-settings="requestResetSettings"
+      @set-autosave="setAutosaveSeconds"
+      @export-vault="exportVaultArchive"
+      @import-vault="importVaultArchive"
+      @clear-cache="clearCache"
+      @close-inspector="inspectorOpen = false"
       @open-updates="openUpdateDialog"
     />
 
