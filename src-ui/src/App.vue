@@ -9,25 +9,10 @@ import DialogHost from "./components/dialogs/DialogHost.vue";
 import type { DialogName } from "./components/dialogs/types";
 import QuickOpenPalette from "./components/overlays/QuickOpenPalette.vue";
 import ToastStack from "./components/overlays/ToastStack.vue";
-import { useUpdater } from "./composables/useUpdater";
 import { useToasts } from "./composables/useToasts";
-import { useSession } from "./composables/useSession";
-import { useWindowChrome } from "./composables/useWindowChrome";
-import { usePanelResize } from "./composables/usePanelResize";
-import { useShortcuts } from "./composables/useShortcuts";
-import { useViews } from "./composables/useViews";
-import { useSettings } from "./composables/useSettings";
-import { useNotes } from "./composables/useNotes";
-import { useEditor } from "./composables/useEditor";
-import { useExplorer } from "./composables/useExplorer";
-import { useVault } from "./composables/useVault";
-import { useQuickOpen } from "./composables/useQuickOpen";
 import { useAppearance } from "./composables/useAppearance";
-import { useTabs } from "./composables/useTabs";
 import { useWorkspaceState } from "./composables/useWorkspaceState";
-import { useRecovery } from "./composables/useRecovery";
-import { useAppCommands } from "./composables/useAppCommands";
-import { useAppLifecycle } from "./composables/useAppLifecycle";
+import { useAppServices } from "./composables/useAppServices";
 import type {
   AppError,
   NoteMeta,
@@ -84,11 +69,8 @@ const {
   notes,
   expanded,
   active,
-  tabs,
-  mode,
   backlinks,
   unresolved,
-  noteModes,
 } = workspace;
 const editorRef = ref<InstanceType<typeof MarkdownEditor> | null>(null);
 const previewBody = ref<HTMLElement | null>(null);
@@ -138,8 +120,6 @@ const {
   contextMenuStyle,
   pendingDeleteDirty,
   pendingDeleteNoteCount,
-  absoluteVaultPath,
-  vaultRelative,
   openNewNote,
   openNewFolder,
   createNote,
@@ -160,95 +140,22 @@ const {
   revealActiveNote,
   collapseAllFolders,
   toggleDir,
-} = useExplorer({
-  workspace,
-  view,
-  modal,
-  dirtyAny,
-  notify: setNotice,
-  t,
-  tFormat,
-  errorMessage,
-  openNote: (note) => openNote(note),
-  saveAllBuffers: () => saveAllBuffers(),
-  loadTrash: () => loadTrash(),
-});
-
-const {
   html,
-  externalConflicts,
-  missingTabs,
-  autosaveBlocked,
   activeExternal,
   openNote,
   openExternalLink,
   onPreviewClick,
   toggleMode,
-  reloadTabFromDisk,
   reloadActiveFromDisk,
   keepMyVersion,
   keepEditingMissing,
-  releaseMediaUrls,
-} = useEditor({
-  workspace,
-  lastMode,
-  view,
-  previewBody,
-  isTauri: isTauriRuntime,
-  notify: setNotice,
-  t,
-  tFormat,
-  errorMessage,
-  absoluteVaultPath,
-  save: (force = false) => save(force),
-});
-
-const {
-  saveBuffer,
   save,
-  saveAllBuffers,
   closeTab,
   savePendingClose,
   discardAndClose,
-} = useNotes({
-  workspace,
-  pendingClose,
-  modal,
-  dirtyPaths,
-  notify: setNotice,
-  t,
-  errorMessage,
-  scheduleRecoverySave: () => scheduleRecoverySave(),
-  openNote,
-});
-
-const {
   recoveryPrompt,
-  saveRecoveryNow,
-  scheduleRecoverySave,
-  stopAutosave,
-  restartAutosave,
-  resetRecoveryCheck,
-  resetAutosaveNotice,
-  checkRecovery,
   restoreRecovery,
   discardRecovery,
-  disposeRecovery,
-} = useRecovery({
-  workspace,
-  autosaveSeconds,
-  externalConflicts,
-  autosaveBlocked,
-  modal,
-  isTauri: isTauriRuntime,
-  notify: setNotice,
-  t,
-  tFormat,
-  saveBuffer,
-  openNote,
-});
-
-const {
   draggedTabPath,
   tabDropTarget,
   onTabsPointerDown,
@@ -256,59 +163,7 @@ const {
   closeAllNow,
   requestCloseAll,
   saveAllAndCloseAll,
-} = useTabs({
-  workspace,
-  modal,
-  pendingClose,
-  dirtyPaths,
-  saveAllBuffers,
-});
-
-const { saveSessionNow, restoreSession, cancelSessionSave } =
-  useSession({
-    isTauri: isTauriRuntime,
-    vault,
-    notes,
-    tabs,
-    active,
-    expanded,
-    mode,
-    lastMode,
-    noteModes,
-    openNote,
-  });
-
-const {
-  applySettings,
-  saveSettingsNow,
-  scheduleSettingsSave,
   setAutosaveSeconds,
-  loadSettings,
-  flushSettingsTimer,
-  dispose: disposeSettings,
-} = useSettings({
-  isTauri: isTauriRuntime,
-  notify: setNotice,
-  errorMessage,
-  state: {
-    theme,
-    language,
-    latinFontId,
-    arabicFontId,
-    sidebarOpen,
-    sidebarWidth,
-    inspectorOpen,
-    inspectorWidth,
-    lastMode,
-    vault,
-    updateMode,
-    autosaveSeconds,
-    updatePrompted,
-    lastUpdateCheck,
-  },
-});
-
-const {
   updateChecking,
   updateStatus,
   updateIssue,
@@ -319,8 +174,6 @@ const {
   updateBadge,
   updateSizeLabel,
   updateDownloadLabel,
-  initUpdater,
-  cancelAutoCheck,
   setUpdateMode,
   enableUpdateChecks,
   declineUpdateChecks,
@@ -330,64 +183,10 @@ const {
   startUpdateDownload,
   cancelDownload,
   installDownloadedUpdate,
-} = useUpdater({
-  language,
-  appVersion,
-  updaterSupported,
-  updateMode,
-  updatePrompted,
-  lastUpdateCheck,
-  isTauri: isTauriRuntime,
-  notify: setNotice,
-  settingsChanged: scheduleSettingsSave,
-  saveAll: saveAllBuffers,
-  saveSession: saveSessionNow,
-  saveRecovery: saveRecoveryNow,
-  saveSettings: saveSettingsNow,
-  openUpdateDialog: () => {
-    modal.value = "update-available";
-  },
-  openUpdatesWelcome: () => {
-    modal.value = "updates-welcome";
-  },
-  openWhatsNew: (entry) => {
-    whatsNew.value = entry;
-    modal.value = "whats-new";
-  },
-  closeModal: () => {
-    modal.value = null;
-  },
-});
-
-const {
-  recoverySuppressed,
-  attach: attachWindowChrome,
-  detach: detachWindowChrome,
   windowAction,
   requestClose,
-  quitApplication,
   discardAndQuit,
-} = useWindowChrome({
-  isTauri: isTauriRuntime,
-  dirtyAny,
-  openQuit: () => {
-    modal.value = "quit";
-  },
-  openAbout: () => {
-    modal.value = "about";
-  },
-  openSettings: () => {
-    view.value = "settings";
-  },
-  flushSettings: flushSettingsTimer,
-  saveSession: saveSessionNow,
-  saveRecovery: saveRecoveryNow,
-  saveSettings: saveSettingsNow,
-});
-
-const { beginResize } = usePanelResize({ sidebarWidth, inspectorWidth, dir });
-
-const {
+  beginResize,
   graph,
   graphMode,
   graphExpanded,
@@ -401,7 +200,6 @@ const {
   searchResults,
   searchLoading,
   openSearchHit,
-  runSearch,
   tagGroups,
   tagsLoading,
   showTags,
@@ -409,157 +207,64 @@ const {
   trashLoading,
   pendingPurge,
   showTrash,
-  loadTrash,
   restoreEntry,
   requestPurge,
   confirmPurge,
   requestEmptyTrash,
   confirmEmptyTrash,
-} = useViews({
-  language,
-  search,
-  notes,
-  vault,
-  expanded,
-  view,
-  modal,
-  notify: setNotice,
-  errorMessage,
-  openNote,
-  refreshVault,
-  vaultRelative,
-});
-
-const {
   quickOpen,
   paletteMode,
   openQuickOpen,
   closeQuickOpen,
   openQuickResult,
-} = useQuickOpen({
-  search,
-  searchResults,
-  searchLoading,
-  runSearch,
-  openNote,
-});
-
-const { onKeydown } = useShortcuts({
-  editor: editorRef,
-  active,
-  view,
-  sidebarOpen,
-  inspectorOpen,
-  explorerMenu,
-  quickOpen,
-  modal,
-  pendingClose,
-  save,
-  closeTab,
-  pickVault: () => pickVault(),
-  openNewNote,
-  toggleMode,
-  openQuickOpen,
-  closeQuickOpen,
-  closeExplorerMenu,
-});
-
-const {
   loading,
   vaultError,
-  loadVault,
   pickVault,
   closeVaultNow,
   requestCloseVault,
   saveAllAndCloseVault,
-  startWatching,
-  stopWatching,
-} = useVault({
-  workspace,
-  view,
-  modal,
-  search,
-  pendingClose,
-  recoveryPrompt,
-  recoverySuppressed,
-  graph,
-  selectedGraphNode,
-  searchResults,
-  tagGroups,
-  trashEntries,
-  pendingPurge,
-  newNoteError,
-  dirtyPaths,
-  externalConflicts,
-  missingTabs,
-  isTauri: isTauriRuntime,
-  notify: setNotice,
-  t,
-  errorMessage,
-  restoreSession,
-  saveSessionNow,
-  openNote,
-  refreshVault,
-  reloadTabFromDisk,
-  checkRecovery,
-  restartAutosave,
-  stopAutosave,
-  resetRecoveryCheck,
-  resetAutosaveNotice,
-  saveAllBuffers,
-});
-
-const {
   exportVaultArchive,
   importVaultArchive,
   resetSettings,
   clearCache,
   saveAllAndQuit,
-} = useAppCommands({
+} = useAppServices({
   workspace,
-  dataBusy,
+  view,
+  lastMode,
   modal,
-  graph,
-  selectedGraphNode,
-  tagGroups,
-  searchResults,
-  trashEntries,
-  notify: setNotice,
+  pendingClose,
+  language,
+  theme,
+  latinFontId,
+  arabicFontId,
+  sidebarOpen,
+  sidebarWidth,
+  inspectorOpen,
+  inspectorWidth,
+  dir,
+  search,
+  dirty,
+  dirtyPaths,
+  dirtyAny,
+  previewBody,
+  appVersion,
+  updaterSupported,
+  updateMode,
+  autosaveSeconds,
+  updatePrompted,
+  lastUpdateCheck,
+  whatsNew,
+  dataBusy,
+  editorRef,
   t,
   tFormat,
   errorMessage,
-  applySettings,
-  releaseMediaUrls,
-  refreshVault,
-  saveAllBuffers,
-  quitApplication,
-});
-
-useAppLifecycle({
+  notify: setNotice,
+  disposeToasts,
   attachAppearance,
   detachAppearance,
-  onKeydown,
-  closeExplorerMenu,
-  startWatching,
-  stopWatching,
-  attachWindowChrome,
-  detachWindowChrome,
-  loadSettings,
-  loadVault,
-  initUpdater,
-  disposeRecovery,
-  cancelSessionSave,
-  saveSessionNow,
-  cancelAutoCheck,
-  disposeSettings,
-  disposeToasts,
-  releaseMediaUrls,
-  lastMode,
-  vault,
-  dirtyAny,
-  refreshing,
   isTauri: isTauriRuntime,
-  refreshVault,
 });
 
 function requestResetSettings() {
