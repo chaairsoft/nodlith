@@ -112,6 +112,8 @@
 | `Ctrl/Cmd+E` | Toggle edit/preview |
 | `Ctrl/Cmd+B` | Toggle sidebar |
 | `Ctrl/Cmd+Shift+I` | Toggle inspector |
+| `Ctrl/Cmd+Z` | Undo the last delete, rename, or move |
+| `Ctrl/Cmd+Shift+Z` | Redo the last undone operation |
 | `Ctrl/Cmd+W` | Close the active tab |
 | `Cmd+,` | Open settings (macOS) |
 | `Esc` | Close the menu, palette, or dialog |

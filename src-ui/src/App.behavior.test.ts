@@ -95,6 +95,8 @@ const mocks = vi.hoisted(() => {
       moveEntry: vi.fn(async () => ""),
       renameEntry: vi.fn(async () => ""),
       undoLast: vi.fn(async () => null),
+      redoLast: vi.fn(async () => null),
+      historyState: vi.fn(async () => ({ canUndo: false, canRedo: false })),
       trashFolder: vi.fn(async () => ({})),
       listTrash: vi.fn(async () => []),
       restoreTrash: vi.fn(async () => ""),
@@ -203,6 +205,11 @@ describe("App note lifecycle", () => {
     mocks.api.readSettings.mockResolvedValue(null);
     mocks.api.readRecovery.mockResolvedValue(null);
     mocks.api.undoLast.mockResolvedValue(null);
+    mocks.api.redoLast.mockResolvedValue(null);
+    mocks.api.historyState.mockResolvedValue({
+      canUndo: false,
+      canRedo: false,
+    });
     mocks.api.diagnostics.mockResolvedValue("Version: 0.4.0");
   });
 
@@ -271,6 +278,51 @@ describe("App note lifecycle", () => {
     expect(mocks.api.diagnostics).toHaveBeenCalledTimes(1);
     expect(writeText).toHaveBeenCalledWith("Version: 0.4.0");
     expect(wrapper.text()).toContain("Diagnostics copied.");
+
+    wrapper.unmount();
+  });
+
+  it("redoes the last undone structure change outside the editor", async () => {
+    const wrapper = await mountApp();
+    (document.activeElement as HTMLElement | null)?.blur();
+
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "z",
+        ctrlKey: true,
+        shiftKey: true,
+      }),
+    );
+    await settle();
+
+    expect(mocks.api.redoLast).toHaveBeenCalledTimes(1);
+    expect(wrapper.text()).toContain("Nothing to redo.");
+
+    wrapper.unmount();
+  });
+
+  it("disables redo until an undone operation is available", async () => {
+    const wrapper = await mountApp();
+    const redoButton = () =>
+      wrapper
+        .findAll("button")
+        .find((button) => button.attributes("title") === "Redo");
+
+    expect(redoButton()!.attributes("disabled")).toBeDefined();
+
+    mocks.api.historyState.mockResolvedValue({
+      canUndo: true,
+      canRedo: true,
+    });
+    await wrapper.find('button[title="Refresh vault"]').trigger("click");
+    await settle();
+
+    expect(redoButton()!.attributes("disabled")).toBeUndefined();
+    await redoButton()!.trigger("click");
+    await settle();
+
+    expect(mocks.api.redoLast).toHaveBeenCalledTimes(1);
+    expect(wrapper.text()).toContain("Nothing to redo.");
 
     wrapper.unmount();
   });

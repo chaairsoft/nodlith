@@ -19,6 +19,7 @@ export interface ViewsDeps {
   notes: Ref<NoteMeta[]>;
   vault: Ref<VaultSummary | null>;
   expanded: Ref<Set<string>>;
+  canRedo: Ref<boolean>;
   view: Ref<AppView>;
   modal: Ref<unknown>;
   notify: (message: string, tone: "info" | "success" | "warning" | "error") => void;
@@ -197,6 +198,7 @@ export function useViews(deps: ViewsDeps) {
     if (!entry) return;
     try {
       await api.purgeTrash(entry.id);
+      deps.canRedo.value = false;
       pendingPurge.value = null;
       deps.modal.value = null;
       await loadTrash();
@@ -214,6 +216,7 @@ export function useViews(deps: ViewsDeps) {
   async function confirmEmptyTrash() {
     try {
       const count = await api.emptyTrash();
+      deps.canRedo.value = false;
       deps.modal.value = null;
       trashEntries.value = [];
       deps.notify(tFormat("trashEmptied", { count }), "success");

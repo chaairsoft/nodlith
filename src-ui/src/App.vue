@@ -138,6 +138,8 @@ const {
   confirmDelete,
   confirmRename,
   undoLast,
+  redoLast,
+  canRedo,
   revealActiveNote,
   collapseAllFolders,
   toggleDir,
@@ -356,6 +358,7 @@ function isTauriRuntime(): boolean {
       :vault-name="vault?.name || ''"
       :active-title="active?.title || ''"
       :has-vault="Boolean(vault)"
+      :can-redo="canRedo"
       :update-status="updateStatus"
       :update-banner-dismissed="updateBannerDismissed"
       :pending-update-version="pendingUpdateInfo?.version ?? ''"
@@ -364,6 +367,7 @@ function isTauriRuntime(): boolean {
       @new-note="openNewNote"
       @new-folder="openNewFolder(null)"
       @undo="undoLast"
+      @redo="redoLast"
       @pick-vault="pickVault"
       @toggle-language="toggleLanguage"
       @toggle-theme="toggleTheme"

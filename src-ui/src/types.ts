@@ -58,6 +58,12 @@ export interface FontOption {
   stack: string;
 }
 
+/** Whether the runtime has operations available in either direction. */
+export interface HistoryState {
+  canUndo: boolean;
+  canRedo: boolean;
+}
+
 /** A delete, rename, or move that the runtime can reverse. */
 export type UndoKind = "delete" | "rename" | "move";
 

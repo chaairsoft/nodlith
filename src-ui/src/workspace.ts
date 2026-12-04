@@ -31,6 +31,8 @@ export function createWorkspace() {
   const backlinks = ref<NoteMeta[]>([]);
   const unresolved = ref<UnresolvedLink[]>([]);
   const conflict = ref(false);
+  const canUndo = ref(false);
+  const canRedo = ref(false);
   const buffers = reactive<Record<string, BufferState>>({});
   const noteModes = reactive<Record<string, ViewMode>>({});
 
@@ -49,6 +51,8 @@ export function createWorkspace() {
     backlinks,
     unresolved,
     conflict,
+    canUndo,
+    canRedo,
     buffers,
     noteModes,
   };

@@ -7,6 +7,7 @@ import PanelLeftClose from "lucide-vue-next/dist/esm/icons/panel-left-close";
 import PanelLeftOpen from "lucide-vue-next/dist/esm/icons/panel-left-open";
 import PanelRightClose from "lucide-vue-next/dist/esm/icons/panel-right-close";
 import PanelRightOpen from "lucide-vue-next/dist/esm/icons/panel-right-open";
+import Redo2 from "lucide-vue-next/dist/esm/icons/redo-2";
 import FilePlus from "lucide-vue-next/dist/esm/icons/file-plus";
 import Search from "lucide-vue-next/dist/esm/icons/search";
 import Sun from "lucide-vue-next/dist/esm/icons/sun";
@@ -23,6 +24,7 @@ const props = defineProps<{
   vaultName: string;
   activeTitle: string;
   hasVault: boolean;
+  canRedo: boolean;
   updateStatus: UpdateStatus;
   updateBannerDismissed: boolean;
   pendingUpdateVersion: string;
@@ -34,6 +36,7 @@ defineEmits<{
   "new-note": [];
   "new-folder": [];
   undo: [];
+  redo: [];
   "pick-vault": [];
   "toggle-language": [];
   "toggle-theme": [];
@@ -111,6 +114,16 @@ const tFormat = (key: MessageKey, values: Record<string, string | number>) =>
       @click="$emit('undo')"
     >
       <Undo2 :size="17" />
+    </button>
+    <button
+      v-if="hasVault"
+      class="icon-button"
+      :title="t('redo')"
+      :aria-label="t('redo')"
+      :disabled="!canRedo"
+      @click="$emit('redo')"
+    >
+      <Redo2 :size="17" />
     </button>
     <button
       v-if="hasVault"

@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
   GraphData,
+  HistoryState,
   NoteContent,
   UnresolvedLink,
   NoteMeta,
@@ -47,6 +48,8 @@ export const api = {
   renameEntry: (path: string, name: string) =>
     invoke<string>("rename_entry", { path, name }),
   undoLast: () => invoke<UndoOutcome | null>("undo_last"),
+  redoLast: () => invoke<UndoOutcome | null>("redo_last"),
+  historyState: () => invoke<HistoryState>("history_state"),
   trashFolder: (path: string) => invoke<TrashEntry>("trash_folder", { path }),
   listTrash: () => invoke<TrashEntry[]>("list_trash"),
   restoreTrash: (id: string) => invoke<string>("restore_trash", { id }),

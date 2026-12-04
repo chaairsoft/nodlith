@@ -46,6 +46,8 @@ export function useExplorer(deps: ExplorerDeps) {
     truncated,
     readOnly,
     conflict,
+    canUndo,
+    canRedo,
     backlinks,
     unresolved,
     buffers,
@@ -419,6 +421,13 @@ export function useExplorer(deps: ExplorerDeps) {
       const summary = await api.openVault(root);
       vault.value = summary;
       notes.value = summary.notes;
+      try {
+        const history = await api.historyState();
+        canUndo.value = history.canUndo;
+        canRedo.value = history.canRedo;
+      } catch {
+        // History is a convenience; a failed read must not break the refresh.
+      }
 
       const existing = new Set(summary.notes.map((note) => note.path));
       let removed = 0;
@@ -626,6 +635,41 @@ export function useExplorer(deps: ExplorerDeps) {
     }
   }
 
+  /**
+   * Apply the last undone operation again. A redo delete closes its tabs just
+   * like a new delete; rename and move remap their open tabs onto the new path.
+   */
+  async function redoLast(): Promise<boolean> {
+    if (deps.dirtyAny.value && !(await deps.saveAllBuffers())) return false;
+    try {
+      const outcome = await api.redoLast();
+      if (!outcome) {
+        deps.notify(deps.t("nothingToRedo"));
+        return false;
+      }
+      if (outcome.kind === "delete" && outcome.fromPath) {
+        if (outcome.isDir) forgetPrefix(outcome.fromPath);
+        else forgetEntry(outcome.fromPath);
+      } else if (outcome.fromPath && outcome.toPath) {
+        remapOpenEntries(outcome.fromPath, outcome.toPath, outcome.isDir);
+      }
+      await refreshVault();
+      await reloadOpenBuffers();
+      if (outcome.kind === "delete") {
+        if (deps.view.value === "trash") await deps.loadTrash();
+        deps.notify(deps.t("redoDeleted"), "success");
+      } else if (outcome.kind === "rename") {
+        deps.notify(deps.t("redoRenamed"), "success");
+      } else {
+        deps.notify(deps.t("redoMoved"), "success");
+      }
+      return true;
+    } catch (error) {
+      deps.notify(deps.errorMessage(error), "error");
+      return false;
+    }
+  }
+
   async function revealActiveNote() {
     const note = active.value;
     if (!note) return;
@@ -695,6 +739,9 @@ export function useExplorer(deps: ExplorerDeps) {
     reloadOpenBuffers,
     confirmRename,
     undoLast,
+    redoLast,
+    canUndo,
+    canRedo,
     revealActiveNote,
     collapseAllFolders,
     toggleDir,

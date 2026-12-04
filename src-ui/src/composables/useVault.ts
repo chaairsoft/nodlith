@@ -73,6 +73,8 @@ export function useVault(deps: VaultDeps) {
     conflict,
     backlinks,
     unresolved,
+    canUndo,
+    canRedo,
     buffers,
   } = deps.workspace;
 
@@ -99,6 +101,8 @@ export function useVault(deps: VaultDeps) {
       const summary = await api.openVault(root);
       vault.value = summary;
       notes.value = summary.notes;
+      canUndo.value = false;
+      canRedo.value = false;
       expanded.value = new Set(
         rootDirectories(buildTree(summary.notes, summary.folders)),
       );
@@ -168,6 +172,8 @@ export function useVault(deps: VaultDeps) {
     vault.value = null;
     notes.value = [];
     expanded.value = new Set();
+    canUndo.value = false;
+    canRedo.value = false;
     deps.graph.value = { nodes: [], edges: [] };
     deps.selectedGraphNode.value = null;
     deps.search.value = "";

@@ -5,7 +5,9 @@ use nodlith_core::dto::{
     GraphDto, NoteDocumentDto, NoteSummaryDto, SavedNoteDto, SearchHitDto, TagGroupDto,
     UnresolvedLinkDto, VaultSummaryDto,
 };
-use nodlith_runtime::{RuntimeError, SharedWorkspace, TrashEntryDto, UndoOutcomeDto};
+use nodlith_runtime::{
+    HistoryStateDto, RuntimeError, SharedWorkspace, TrashEntryDto, UndoOutcomeDto,
+};
 use nodlith_settings::{Recovery, RecoveryStore, Session, SessionStore, Settings, SettingsStore};
 use nodlith_storage::archive::{self, ExportSummary, ImportSummary};
 use nodlith_storage::watcher::{VaultEvent, VaultWatcher};
@@ -269,6 +271,20 @@ pub fn undo_last(
 ) -> Result<Option<UndoOutcomeDto>, RuntimeError> {
     let trash = trash_root(&app)?;
     state.lock()?.undo_last(&trash)
+}
+
+#[tauri::command]
+pub fn redo_last(
+    app: AppHandle,
+    state: State<'_, SharedWorkspace>,
+) -> Result<Option<UndoOutcomeDto>, RuntimeError> {
+    let trash = trash_root(&app)?;
+    state.lock()?.redo_last(&trash)
+}
+
+#[tauri::command]
+pub fn history_state(state: State<'_, SharedWorkspace>) -> Result<HistoryStateDto, RuntimeError> {
+    Ok(state.lock()?.history_state())
 }
 
 fn trash_root(app: &AppHandle) -> Result<PathBuf, RuntimeError> {

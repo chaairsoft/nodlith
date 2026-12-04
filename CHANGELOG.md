@@ -10,9 +10,10 @@ in-app update dialog displays.
 
 ### Added
 
-- Undo for deleting, renaming, and moving notes and folders. Ctrl/Cmd+Z outside
-  the editor, or the toolbar undo button, restores the last action and reverses
-  its link rewrites. An existing path is never overwritten, and a clear message
+- Undo and redo for deleting, renaming, and moving notes and folders.
+  Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z outside the editor, or the toolbar buttons,
+  step through the history and reverse or reapply link rewrites. An existing
+  path is never overwritten, a new operation clears redo, and a clear message
   reports a conflict or a vanished entry.
 - Settings → Data → Copy diagnostics copies the version, OS, WebView version,
   vault path, and the tail of a size-capped rotating log for bug reports. The

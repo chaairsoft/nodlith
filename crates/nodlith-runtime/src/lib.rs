@@ -95,7 +95,7 @@ impl From<NoteNameError> for RuntimeError {
     }
 }
 
-/// How many structure operations are kept for the single-step undo action.
+/// How many operations each direction of the undo history keeps.
 const JOURNAL_LIMIT: usize = 50;
 
 /// A completed delete, rename, or move that the runtime can reverse.
@@ -118,7 +118,36 @@ enum JournalEntry {
     },
 }
 
-/// What [`Workspace::undo_last`] restored, mirrored in `src-ui/src/types.ts`.
+/// An undone operation that the runtime can apply again.
+#[derive(Clone, Debug)]
+enum RedoEntry {
+    Trashed {
+        path: PathBuf,
+        kind: TrashKind,
+    },
+    Renamed {
+        from: PathBuf,
+        to: PathBuf,
+        old_name: String,
+        is_dir: bool,
+    },
+    Moved {
+        from: PathBuf,
+        to: PathBuf,
+        is_dir: bool,
+    },
+}
+
+/// Whether the undo and redo stacks have entries, mirrored in
+/// `src-ui/src/types.ts`.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryStateDto {
+    pub can_undo: bool,
+    pub can_redo: bool,
+}
+
+/// What undo or redo changed, mirrored in `src-ui/src/types.ts`.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UndoOutcomeDto {
@@ -163,6 +192,7 @@ pub struct Workspace {
     vault: Option<Vault>,
     index: Option<VaultIndex>,
     journal: VecDeque<JournalEntry>,
+    redo: VecDeque<RedoEntry>,
 }
 
 impl Workspace {
@@ -188,6 +218,7 @@ impl Workspace {
         self.index = Some(index);
         if different_vault {
             self.journal.clear();
+            self.redo.clear();
         }
         Ok(summary)
     }
@@ -197,6 +228,7 @@ impl Workspace {
         self.vault = None;
         self.index = None;
         self.journal.clear();
+        self.redo.clear();
     }
 
     pub fn list_notes(&self) -> Result<Vec<NoteSummaryDto>, RuntimeError> {
@@ -240,6 +272,7 @@ impl Workspace {
         let name = NoteName::parse(name)?;
         let path = name.under(&parent);
         let saved = filesystem::create_document(&path)?;
+        self.redo.clear();
         self.rescan()?;
         Ok(SavedNoteDto::from(&saved))
     }
@@ -261,6 +294,19 @@ impl Workspace {
         path: &Path,
         trash_root: &Path,
     ) -> Result<TrashEntryDto, RuntimeError> {
+        let entry = self.trash_note_inner(path, trash_root)?;
+        self.record_journal(JournalEntry::Trashed {
+            id: entry.id.clone(),
+            kind: TrashKind::Note,
+        });
+        Ok(entry)
+    }
+
+    fn trash_note_inner(
+        &mut self,
+        path: &Path,
+        trash_root: &Path,
+    ) -> Result<TrashEntryDto, RuntimeError> {
         let canonical = self.validate_note_path(path)?;
         let metadata =
             std::fs::symlink_metadata(path).map_err(|error| RuntimeError::io(path, error))?;
@@ -276,15 +322,24 @@ impl Workspace {
         }
         let root = self.root.clone().ok_or(RuntimeError::NoVault)?;
         let entry = TrashStore::new(trash_root).add(&root, &canonical, TrashKind::Note)?;
-        self.record_journal(JournalEntry::Trashed {
-            id: entry.id.clone(),
-            kind: TrashKind::Note,
-        });
         self.rescan()?;
         Ok(entry)
     }
 
     pub fn trash_folder(
+        &mut self,
+        path: &Path,
+        trash_root: &Path,
+    ) -> Result<TrashEntryDto, RuntimeError> {
+        let entry = self.trash_folder_inner(path, trash_root)?;
+        self.record_journal(JournalEntry::Trashed {
+            id: entry.id.clone(),
+            kind: TrashKind::Folder,
+        });
+        Ok(entry)
+    }
+
+    fn trash_folder_inner(
         &mut self,
         path: &Path,
         trash_root: &Path,
@@ -309,10 +364,6 @@ impl Workspace {
             });
         }
         let entry = TrashStore::new(trash_root).add(&root, &target, TrashKind::Folder)?;
-        self.record_journal(JournalEntry::Trashed {
-            id: entry.id.clone(),
-            kind: TrashKind::Folder,
-        });
         self.rescan()?;
         Ok(entry)
     }
@@ -325,18 +376,22 @@ impl Workspace {
     pub fn restore_trash(&mut self, trash_root: &Path, id: &str) -> Result<String, RuntimeError> {
         let root = self.root.clone().ok_or(RuntimeError::NoVault)?;
         let restored = TrashStore::new(trash_root).restore(&root, id)?;
+        self.redo.clear();
         self.rescan()?;
         Ok(restored)
     }
 
-    pub fn purge_trash(&self, trash_root: &Path, id: &str) -> Result<(), RuntimeError> {
-        let root = self.root.as_ref().ok_or(RuntimeError::NoVault)?;
-        TrashStore::new(trash_root).purge(root, id)
+    pub fn purge_trash(&mut self, trash_root: &Path, id: &str) -> Result<(), RuntimeError> {
+        let root = self.root.clone().ok_or(RuntimeError::NoVault)?;
+        TrashStore::new(trash_root).purge(&root, id)?;
+        self.redo.clear();
+        Ok(())
     }
 
     pub fn empty_trash(&mut self, trash_root: &Path) -> Result<usize, RuntimeError> {
         let root = self.root.clone().ok_or(RuntimeError::NoVault)?;
         let removed = TrashStore::new(trash_root).empty(&root)?;
+        self.redo.clear();
         self.rescan()?;
         Ok(removed)
     }
@@ -351,6 +406,7 @@ impl Workspace {
             });
         }
         std::fs::create_dir(&path).map_err(|error| RuntimeError::io(&path, error))?;
+        self.redo.clear();
         self.rescan()?;
         Ok(path.display().to_string())
     }
@@ -554,7 +610,7 @@ impl Workspace {
 
     /// Reverse the most recent delete, rename, or move.
     ///
-    /// The operation is only removed from the journal after it succeeds, so a
+    /// The operation is only moved to the redo stack after it succeeds, so a
     /// conflict can be fixed and the undo retried. Nothing is overwritten.
     pub fn undo_last(&mut self, trash_root: &Path) -> Result<Option<UndoOutcomeDto>, RuntimeError> {
         let Some(entry) = self.journal.back().cloned() else {
@@ -562,16 +618,22 @@ impl Workspace {
         };
         let root = self.root.clone().ok_or(RuntimeError::NoVault)?;
 
-        let outcome = match entry {
+        let (outcome, redo) = match entry {
             JournalEntry::Trashed { id, kind } => {
                 let restored = TrashStore::new(trash_root).restore_exact(&root, &id)?;
                 self.rescan()?;
-                UndoOutcomeDto {
-                    kind: "delete",
-                    from_path: None,
-                    to_path: Some(restored),
-                    is_dir: kind == TrashKind::Folder,
-                }
+                (
+                    UndoOutcomeDto {
+                        kind: "delete",
+                        from_path: None,
+                        to_path: Some(restored.clone()),
+                        is_dir: kind == TrashKind::Folder,
+                    },
+                    RedoEntry::Trashed {
+                        path: PathBuf::from(restored),
+                        kind,
+                    },
+                )
             }
             JournalEntry::Renamed {
                 from,
@@ -580,31 +642,141 @@ impl Workspace {
                 is_dir,
             } => {
                 self.ensure_undo_paths(&from, &to)?;
-                let outcome = self.rename_entry_inner(&to, &old_name, true)?;
-                UndoOutcomeDto {
-                    kind: "rename",
-                    from_path: Some(to.display().to_string()),
-                    to_path: Some(outcome.new_path.display().to_string()),
-                    is_dir,
-                }
+                let restored = self.rename_entry_inner(&to, &old_name, true)?;
+                (
+                    UndoOutcomeDto {
+                        kind: "rename",
+                        from_path: Some(to.display().to_string()),
+                        to_path: Some(restored.new_path.display().to_string()),
+                        is_dir,
+                    },
+                    RedoEntry::Renamed {
+                        from,
+                        to,
+                        old_name,
+                        is_dir,
+                    },
+                )
             }
             JournalEntry::Moved { from, to, is_dir } => {
                 self.ensure_undo_paths(&from, &to)?;
                 let destination = from.parent().ok_or_else(|| RuntimeError::InvalidPath {
                     path: from.display().to_string(),
                 })?;
-                let outcome = self.move_entry_inner(&to, destination)?;
-                UndoOutcomeDto {
-                    kind: "move",
-                    from_path: Some(to.display().to_string()),
-                    to_path: Some(outcome.new_path.display().to_string()),
-                    is_dir,
-                }
+                let restored = self.move_entry_inner(&to, destination)?;
+                (
+                    UndoOutcomeDto {
+                        kind: "move",
+                        from_path: Some(to.display().to_string()),
+                        to_path: Some(restored.new_path.display().to_string()),
+                        is_dir,
+                    },
+                    RedoEntry::Moved { from, to, is_dir },
+                )
             }
         };
 
         self.journal.pop_back();
+        self.push_redo(redo);
         Ok(Some(outcome))
+    }
+
+    /// Apply the most recently undone delete, rename, or move again.
+    ///
+    /// The redo entry is only moved back to the undo journal after it succeeds.
+    /// A missing source or an existing destination is reported without touching
+    /// either path.
+    pub fn redo_last(&mut self, trash_root: &Path) -> Result<Option<UndoOutcomeDto>, RuntimeError> {
+        let Some(entry) = self.redo.back().cloned() else {
+            return Ok(None);
+        };
+        let _root = self.root.clone().ok_or(RuntimeError::NoVault)?;
+
+        let (outcome, journal) = match entry {
+            RedoEntry::Trashed { path, kind } => {
+                if !path.exists() {
+                    return Err(RuntimeError::UndoUnavailable {
+                        reason: format!("Cannot redo: {} no longer exists.", path.display()),
+                    });
+                }
+                let trashed = match kind {
+                    TrashKind::Note => self.trash_note_inner(&path, trash_root)?,
+                    TrashKind::Folder => self.trash_folder_inner(&path, trash_root)?,
+                };
+                (
+                    UndoOutcomeDto {
+                        kind: "delete",
+                        from_path: Some(path.display().to_string()),
+                        to_path: None,
+                        is_dir: kind == TrashKind::Folder,
+                    },
+                    JournalEntry::Trashed {
+                        id: trashed.id,
+                        kind,
+                    },
+                )
+            }
+            RedoEntry::Renamed {
+                from,
+                to,
+                old_name,
+                is_dir,
+            } => {
+                self.ensure_redo_paths(&from, &to)?;
+                let target = to
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .ok_or_else(|| RuntimeError::InvalidPath {
+                        path: to.display().to_string(),
+                    })?;
+                let renamed = self.rename_entry_inner(&from, &target, true)?;
+                (
+                    UndoOutcomeDto {
+                        kind: "rename",
+                        from_path: Some(from.display().to_string()),
+                        to_path: Some(renamed.new_path.display().to_string()),
+                        is_dir,
+                    },
+                    JournalEntry::Renamed {
+                        from,
+                        to: renamed.new_path,
+                        old_name,
+                        is_dir,
+                    },
+                )
+            }
+            RedoEntry::Moved { from, to, is_dir } => {
+                self.ensure_redo_paths(&from, &to)?;
+                let destination = to.parent().ok_or_else(|| RuntimeError::InvalidPath {
+                    path: to.display().to_string(),
+                })?;
+                let moved = self.move_entry_inner(&from, destination)?;
+                (
+                    UndoOutcomeDto {
+                        kind: "move",
+                        from_path: Some(from.display().to_string()),
+                        to_path: Some(moved.new_path.display().to_string()),
+                        is_dir,
+                    },
+                    JournalEntry::Moved {
+                        from,
+                        to: moved.new_path,
+                        is_dir,
+                    },
+                )
+            }
+        };
+
+        self.redo.pop_back();
+        self.push_journal(journal);
+        Ok(Some(outcome))
+    }
+
+    pub fn history_state(&self) -> HistoryStateDto {
+        HistoryStateDto {
+            can_undo: !self.journal.is_empty(),
+            can_redo: !self.redo.is_empty(),
+        }
     }
 
     fn ensure_undo_paths(&self, restored: &Path, current: &Path) -> Result<(), RuntimeError> {
@@ -621,11 +793,37 @@ impl Workspace {
         Ok(())
     }
 
+    fn ensure_redo_paths(&self, current: &Path, target: &Path) -> Result<(), RuntimeError> {
+        if !current.exists() {
+            return Err(RuntimeError::UndoUnavailable {
+                reason: format!("Cannot redo: {} no longer exists.", current.display()),
+            });
+        }
+        if target.exists() {
+            return Err(RuntimeError::AlreadyExists {
+                path: target.display().to_string(),
+            });
+        }
+        Ok(())
+    }
+
     fn record_journal(&mut self, entry: JournalEntry) {
+        self.redo.clear();
+        self.push_journal(entry);
+    }
+
+    fn push_journal(&mut self, entry: JournalEntry) {
         if self.journal.len() == JOURNAL_LIMIT {
             self.journal.pop_front();
         }
         self.journal.push_back(entry);
+    }
+
+    fn push_redo(&mut self, entry: RedoEntry) {
+        if self.redo.len() == JOURNAL_LIMIT {
+            self.redo.pop_front();
+        }
+        self.redo.push_back(entry);
     }
 
     fn moved_paths(
@@ -1429,6 +1627,211 @@ mod tests {
             workspace.resolve_vault_path(Path::new("/etc/hosts")),
             Err(RuntimeError::InvalidPath { .. })
         ));
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn redo_reapplies_a_delete_and_keeps_it_undoable() {
+        let root = temp_vault();
+        let trash = root.join(".trash-test");
+        let mut workspace = Workspace::default();
+        workspace.open(&root).expect("open temp vault");
+        let path = root.join("notes/Second.md");
+        let before = std::fs::read_to_string(&path).expect("read before");
+
+        workspace.trash_note(&path, &trash).expect("trash note");
+        workspace.undo_last(&trash).expect("undo").expect("entry");
+        assert!(path.is_file());
+        assert!(workspace.history_state().can_redo);
+
+        let outcome = workspace
+            .redo_last(&trash)
+            .expect("redo")
+            .expect("redo entry");
+        assert_eq!(outcome.kind, "delete");
+        assert!(!path.exists());
+        assert_eq!(workspace.list_trash(&trash).expect("trash").len(), 1);
+        assert!(workspace.history_state().can_undo);
+        assert!(!workspace.history_state().can_redo);
+
+        workspace
+            .undo_last(&trash)
+            .expect("undo redo")
+            .expect("entry");
+        assert_eq!(std::fs::read_to_string(&path).expect("read after"), before);
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn redo_reapplies_a_rename_and_rewrites_links() {
+        let root = temp_vault();
+        let trash = root.join(".trash-test");
+        std::fs::write(
+            root.join("notes/Linker.md"),
+            "[[Second]] and [second](Second.md)\n",
+        )
+        .expect("write linker");
+        let mut workspace = Workspace::default();
+        workspace.open(&root).expect("open temp vault");
+
+        workspace
+            .rename_entry(&root.join("notes/Second.md"), "Renamed")
+            .expect("rename note");
+        workspace.undo_last(&trash).expect("undo").expect("entry");
+        assert!(root.join("notes/Second.md").is_file());
+
+        let outcome = workspace
+            .redo_last(&trash)
+            .expect("redo")
+            .expect("redo entry");
+        assert_eq!(outcome.kind, "rename");
+        assert!(root.join("notes/Renamed.md").is_file());
+        assert!(!root.join("notes/Second.md").exists());
+        let linker = std::fs::read_to_string(root.join("notes/Linker.md")).expect("read linker");
+        assert!(linker.contains("[[Renamed]]"));
+        assert!(linker.contains("[second](Renamed.md)"));
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn redo_reapplies_a_move_and_rewrites_links() {
+        let root = temp_vault();
+        let trash = root.join(".trash-test");
+        std::fs::create_dir_all(root.join("notes/nested")).expect("create nested");
+        std::fs::write(
+            root.join("notes/Mover.md"),
+            "# Mover\n\n[hello](hello.md)\n",
+        )
+        .expect("write mover");
+        let mut workspace = Workspace::default();
+        workspace.open(&root).expect("open temp vault");
+
+        workspace
+            .move_entry(&root.join("notes/Mover.md"), &root.join("notes/nested"))
+            .expect("move note");
+        workspace.undo_last(&trash).expect("undo").expect("entry");
+        assert!(root.join("notes/Mover.md").is_file());
+
+        let outcome = workspace
+            .redo_last(&trash)
+            .expect("redo")
+            .expect("redo entry");
+        assert_eq!(outcome.kind, "move");
+        assert!(root.join("notes/nested/Mover.md").is_file());
+        assert!(!root.join("notes/Mover.md").exists());
+        let mover =
+            std::fs::read_to_string(root.join("notes/nested/Mover.md")).expect("read mover");
+        assert!(mover.contains("[hello](../hello.md)"));
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_new_operation_clears_the_redo_stack() {
+        let root = temp_vault();
+        let trash = root.join(".trash-test");
+        let mut workspace = Workspace::default();
+        workspace.open(&root).expect("open temp vault");
+
+        workspace
+            .rename_entry(&root.join("notes/hello.md"), "Renamed")
+            .expect("rename note");
+        workspace.undo_last(&trash).expect("undo").expect("entry");
+        assert!(workspace.history_state().can_redo);
+
+        workspace.create_note("Another").expect("create note");
+        assert!(!workspace.history_state().can_redo);
+        assert!(workspace.redo_last(&trash).expect("redo").is_none());
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn redo_refuses_to_overwrite_a_recreated_target() {
+        let root = temp_vault();
+        let trash = root.join(".trash-test");
+        let mut workspace = Workspace::default();
+        workspace.open(&root).expect("open temp vault");
+
+        workspace
+            .rename_entry(&root.join("notes/hello.md"), "Renamed")
+            .expect("rename note");
+        workspace.undo_last(&trash).expect("undo").expect("entry");
+        std::fs::write(root.join("notes/Renamed.md"), "# Occupied\n").expect("write conflict");
+
+        let error = workspace.redo_last(&trash).expect_err("conflict must fail");
+        assert!(matches!(error, RuntimeError::AlreadyExists { .. }));
+        assert_eq!(
+            std::fs::read_to_string(root.join("notes/Renamed.md")).expect("read occupied"),
+            "# Occupied\n"
+        );
+        assert!(root.join("notes/hello.md").is_file());
+        assert!(workspace.history_state().can_redo);
+
+        std::fs::remove_file(root.join("notes/Renamed.md")).expect("clear conflict");
+        workspace.redo_last(&trash).expect("redo").expect("entry");
+        assert!(root.join("notes/Renamed.md").is_file());
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn redo_reports_a_vanished_source() {
+        let root = temp_vault();
+        let trash = root.join(".trash-test");
+        let mut workspace = Workspace::default();
+        workspace.open(&root).expect("open temp vault");
+
+        workspace
+            .rename_entry(&root.join("notes/hello.md"), "Renamed")
+            .expect("rename note");
+        workspace.undo_last(&trash).expect("undo").expect("entry");
+        std::fs::remove_file(root.join("notes/hello.md")).expect("remove source");
+
+        let error = workspace.redo_last(&trash).expect_err("must fail");
+        assert!(matches!(error, RuntimeError::UndoUnavailable { .. }));
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_redo_stack_is_bounded() {
+        let mut workspace = Workspace::default();
+        for index in 0..(JOURNAL_LIMIT + 3) {
+            workspace.push_redo(RedoEntry::Moved {
+                from: PathBuf::from(format!("/old/{index}.md")),
+                to: PathBuf::from(format!("/new/{index}.md")),
+                is_dir: false,
+            });
+        }
+
+        assert_eq!(workspace.redo.len(), JOURNAL_LIMIT);
+        match workspace.redo.front().expect("oldest kept entry") {
+            RedoEntry::Moved { from, .. } => {
+                assert_eq!(from, &PathBuf::from("/old/3.md"));
+            }
+            _ => panic!("unexpected redo entry"),
+        }
+    }
+
+    #[test]
+    fn refreshing_the_same_vault_keeps_the_redo_stack() {
+        let root = temp_vault();
+        let trash = root.join(".trash-test");
+        let mut workspace = Workspace::default();
+        workspace.open(&root).expect("open temp vault");
+
+        workspace
+            .rename_entry(&root.join("notes/hello.md"), "Renamed")
+            .expect("rename note");
+        workspace.undo_last(&trash).expect("undo").expect("entry");
+        workspace.open(&root).expect("refresh vault");
+
+        workspace.redo_last(&trash).expect("redo").expect("entry");
+        assert!(root.join("notes/Renamed.md").is_file());
 
         let _ = std::fs::remove_dir_all(root);
     }

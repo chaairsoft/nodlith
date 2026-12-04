@@ -134,6 +134,8 @@ pub fn run() {
             backend::move_entry,
             backend::rename_entry,
             backend::undo_last,
+            backend::redo_last,
+            backend::history_state,
             backend::read_media,
             backend::open_location,
             backend::search,
