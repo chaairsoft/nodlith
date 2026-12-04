@@ -8,20 +8,12 @@ import {
   watch,
 } from "vue";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import FilePlus from "lucide-vue-next/dist/esm/icons/file-plus";
-import Copy from "lucide-vue-next/dist/esm/icons/copy";
-import Trash2 from "lucide-vue-next/dist/esm/icons/trash-2";
-import FolderOpen from "lucide-vue-next/dist/esm/icons/folder-open";
-import FolderPlus from "lucide-vue-next/dist/esm/icons/folder-plus";
-import Minimize2 from "lucide-vue-next/dist/esm/icons/minimize-2";
-import Pencil from "lucide-vue-next/dist/esm/icons/pencil";
-import RefreshCw from "lucide-vue-next/dist/esm/icons/refresh-cw";
 import MarkdownEditor from "./components/editor/MarkdownEditor.vue";
-import GraphView from "./components/graph/GraphView.vue";
-import FolderMap from "./components/graph/FolderMap.vue";
 import AppTitlebar from "./components/layout/AppTitlebar.vue";
 import AppToolbar from "./components/layout/AppToolbar.vue";
 import NoteWorkspace from "./components/layout/NoteWorkspace.vue";
+import GraphPage from "./components/graph/GraphPage.vue";
+import ExplorerContextMenu from "./components/explorer/ExplorerContextMenu.vue";
 import DialogHost from "./components/dialogs/DialogHost.vue";
 import type { DialogName } from "./components/dialogs/types";
 import AppSidebar from "./components/layout/AppSidebar.vue";
@@ -464,7 +456,6 @@ const {
   graph,
   graphMode,
   graphExpanded,
-  graphView,
   selectedGraphNode,
   selectedGraph,
   openGraphNode,
@@ -901,95 +892,25 @@ watch([search, paletteMode], () => {
           @open="openNote"
         />
 
-        <template v-else-if="view === 'graph'">
-          <div class="graph-page">
-            <div class="graph-header">
-              <div>
-                <h2>{{ t("graph") }}</h2>
-                <p>{{ tFormat("graphStats", { notes: graph.nodes.length, links: graph.edges.length }) }}</p>
-              </div>
-              <div class="graph-actions">
-                <div class="segmented" role="tablist">
-                  <button
-                    role="tab"
-                    :aria-selected="graphMode === 'folders'"
-                    :class="{ active: graphMode === 'folders' }"
-                    @click="graphMode = 'folders'"
-                  >
-                    {{ t("graphFolders") }}
-                  </button>
-                  <button
-                    role="tab"
-                    :aria-selected="graphMode === 'links'"
-                    :class="{ active: graphMode === 'links' }"
-                    @click="graphMode = 'links'"
-                  >
-                    {{ t("graphAllLinks") }}
-                  </button>
-                </div>
-                <button
-                  v-if="graphMode === 'folders'"
-                  class="ghost-button"
-                  @click="collapseGraphFolders"
-                >
-                  <Minimize2 :size="14" /> {{ t("collapseAll") }}
-                </button>
-                <button v-else class="ghost-button" @click="graphView?.relayout()">
-                  <RefreshCw :size="14" /> {{ t("relayout") }}
-                </button>
-              </div>
-            </div>
-            <FolderMap
-              v-if="graphMode === 'folders'"
-              ref="folderMap"
-              :notes="notes"
-              :folders="vault?.folders ?? []"
-              :edges="graph.edges"
-              :expanded="graphExpanded"
-              :active-path="active?.path"
-              :theme="effectiveTheme"
-              :root-label="t('vaultRoot')"
-              @toggle-folder="toggleGraphFolder"
-              @select="selectedGraphNode = $event"
-              @open="openNote"
-            />
-            <GraphView
-              v-else
-              ref="graphView"
-              :data="graph"
-              :theme="effectiveTheme"
-              @select="selectedGraphNode = $event"
-            />
-            <div v-if="selectedGraph" class="graph-selection">
-              <strong>{{ selectedGraph.node.label }}</strong>
-              <span>{{ tFormat("backlinksCount", { count: selectedGraph.backlinks.length }) }}</span>
-              <div class="graph-selection-actions">
-                <button
-                  class="ghost-button"
-                  @click="openGraphNode(selectedGraph.node.id)"
-                >
-                  {{ t("openAction") }}
-                </button>
-                <button
-                  class="ghost-button"
-                  @click="revealGraphNode(selectedGraph.node.id)"
-                >
-                  {{ t("revealInExplorer") }}
-                </button>
-              </div>
-              <div v-if="selectedGraph.backlinks.length" class="backlinks">
-                <button
-                  v-for="item in selectedGraph.backlinks"
-                  :key="item.id"
-                  class="link-row"
-                  @click="openGraphNode(item.id)"
-                >
-                  {{ item.label }}
-                </button>
-              </div>
-            </div>
-          </div>
-        </template>
+        <GraphPage
+          v-else-if="view === 'graph'"
+          :language="language"
+          :notes="notes"
+          :folders="vault?.folders ?? []"
+          :graph="graph"
+          :graph-mode="graphMode"
+          :graph-expanded="graphExpanded"
+          :selected-graph="selectedGraph"
+          :active-path="active?.path"
+          :effective-theme="effectiveTheme"
+          @update:graph-mode="graphMode = $event"
+          @toggle-folder="toggleGraphFolder"
+          @select="selectedGraphNode = $event"
+          @open="openNote"
+          @open-graph-node="openGraphNode"
+          @reveal-graph-node="revealGraphNode"
+          @collapse-folders="collapseGraphFolders"
+        />
 
         <TrashView
           v-else-if="view === 'trash'"
@@ -1063,46 +984,18 @@ watch([search, paletteMode], () => {
       @open-updates="openUpdateDialog"
     />
 
-    <div
-      v-if="explorerMenu"
-      class="context-backdrop"
-      @pointerdown="closeExplorerMenu"
-      @contextmenu.prevent="closeExplorerMenu"
-    ></div>
-    <div
-      v-if="explorerMenu"
-      class="context-menu"
+    <ExplorerContextMenu
+      :language="language"
+      :menu="explorerMenu"
       :style="contextMenuStyle"
-      role="menu"
-      @pointerdown.stop
-      @contextmenu.prevent
-    >
-      <button class="context-item" role="menuitem" @click="menuNewNote">
-        <FilePlus :size="14" class="context-icon" />
-        {{ t("newNoteHere") }}
-      </button>
-      <button class="context-item" role="menuitem" @click="menuNewFolder">
-        <FolderPlus :size="14" class="context-icon" />
-        {{ t("newFolderHere") }}
-      </button>
-      <button class="context-item" role="menuitem" @click="menuOpenLocation">
-        <FolderOpen :size="14" class="context-icon" />
-        {{ t("openLocation") }}
-      </button>
-      <button class="context-item" role="menuitem" @click="menuCopyPath">
-        <Copy :size="14" class="context-icon" />
-        {{ t("copyPath") }}
-      </button>
-      <div class="context-separator"></div>
-      <button class="context-item" role="menuitem" @click="menuRename">
-        <Pencil :size="14" class="context-icon" />
-        {{ t("rename") }}
-      </button>
-      <button class="context-item danger" role="menuitem" @click="menuDelete">
-        <Trash2 :size="14" class="context-icon" />
-        {{ explorerMenu.node.isDir ? t("deleteFolderTitle") : t("deleteNoteTitle") }}
-      </button>
-    </div>
+      @close="closeExplorerMenu"
+      @new-note="menuNewNote"
+      @new-folder="menuNewFolder"
+      @open-location="menuOpenLocation"
+      @copy-path="menuCopyPath"
+      @rename="menuRename"
+      @delete="menuDelete"
+    />
 
     <QuickOpenPalette
       v-if="quickOpen"
