@@ -1,11 +1,5 @@
 <script setup lang="ts">
-import {
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  watch,
-} from "vue";
+import { ref } from "vue";
 import MarkdownEditor from "./components/editor/MarkdownEditor.vue";
 import AppTitlebar from "./components/layout/AppTitlebar.vue";
 import AppToolbar from "./components/layout/AppToolbar.vue";
@@ -39,7 +33,7 @@ import { useTabs } from "./composables/useTabs";
 import { useWorkspaceState } from "./composables/useWorkspaceState";
 import { useRecovery } from "./composables/useRecovery";
 import { useAppCommands } from "./composables/useAppCommands";
-import { contentQueryReady } from "./lib/search";
+import { useAppLifecycle } from "./composables/useAppLifecycle";
 import type {
   AppError,
   NoteMeta,
@@ -125,7 +119,6 @@ const paletteMode = ref<SearchMode>("files");
 
 const modal = ref<Modal>(null);
 const pendingClose = ref<NoteMeta | null>(null);
-let searchTimer: number | undefined;
 
 const appVersion = ref("0.4.0");
 const updaterSupported = ref(false);
@@ -537,6 +530,38 @@ const {
   quitApplication,
 });
 
+useAppLifecycle({
+  attachAppearance,
+  detachAppearance,
+  onKeydown,
+  closeExplorerMenu,
+  startWatching,
+  stopWatching,
+  attachWindowChrome,
+  detachWindowChrome,
+  loadSettings,
+  loadVault,
+  initUpdater,
+  disposeRecovery,
+  cancelSessionSave,
+  saveSessionNow,
+  cancelAutoCheck,
+  disposeSettings,
+  disposeToasts,
+  releaseMediaUrls,
+  search,
+  paletteMode,
+  searchResults,
+  searchLoading,
+  runSearch,
+  lastMode,
+  vault,
+  dirtyAny,
+  refreshing,
+  isTauri: isTauriRuntime,
+  refreshVault,
+});
+
 function requestResetSettings() {
   modal.value = "reset-settings";
 }
@@ -615,71 +640,9 @@ function openQuickResult(note: NoteMeta) {
   void openNote(note);
 }
 
-let windowBlurred = false;
-
-function onWindowBlur() {
-  windowBlurred = true;
-}
-
-function onWindowFocus() {
-  if (!windowBlurred) return;
-  windowBlurred = false;
-  if (!vault.value || !isTauriRuntime() || dirtyAny.value || refreshing.value) return;
-  void refreshVault();
-}
-
 function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
-
-watch(lastMode, (value) => {
-  localStorage.setItem("nodlith.viewMode", value);
-});
-
-onMounted(async () => {
-  attachAppearance();
-  window.addEventListener("keydown", onKeydown);
-  window.addEventListener("scroll", closeExplorerMenu, true);
-  window.addEventListener("resize", closeExplorerMenu);
-  window.addEventListener("blur", onWindowBlur);
-  window.addEventListener("focus", onWindowFocus);
-  await startWatching();
-  await attachWindowChrome();
-  await nextTick();
-  await loadSettings();
-  await loadVault();
-  await initUpdater();
-});
-
-onBeforeUnmount(() => {
-  detachAppearance();
-  window.removeEventListener("keydown", onKeydown);
-  window.removeEventListener("scroll", closeExplorerMenu, true);
-  window.removeEventListener("resize", closeExplorerMenu);
-  window.removeEventListener("blur", onWindowBlur);
-  window.removeEventListener("focus", onWindowFocus);
-  stopWatching();
-  detachWindowChrome();
-  disposeRecovery();
-  cancelSessionSave();
-  void saveSessionNow();
-  cancelAutoCheck();
-  if (searchTimer) window.clearTimeout(searchTimer);
-  disposeSettings();
-  disposeToasts();
-  releaseMediaUrls();
-});
-
-watch([search, paletteMode], () => {
-  if (searchTimer) window.clearTimeout(searchTimer);
-  if (paletteMode.value !== "content") return;
-  if (!contentQueryReady(search.value)) {
-    searchResults.value = [];
-    searchLoading.value = false;
-    return;
-  }
-  searchTimer = window.setTimeout(() => void runSearch(), 180);
-});
 </script>
 
 <template>
