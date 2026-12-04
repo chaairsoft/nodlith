@@ -134,6 +134,7 @@ defineEmits<{
   "set-autosave": [seconds: number];
   "export-vault": [];
   "import-vault": [];
+  "copy-diagnostics": [];
   "clear-cache": [];
   "close-inspector": [];
   "open-updates": [];
@@ -285,6 +286,7 @@ const tFormat = (key: MessageKey, values: Record<string, string | number>) =>
         @set-autosave="$emit('set-autosave', $event)"
         @export-vault="$emit('export-vault')"
         @import-vault="$emit('import-vault')"
+        @copy-diagnostics="$emit('copy-diagnostics')"
         @clear-cache="$emit('clear-cache')"
       />
     </main>

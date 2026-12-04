@@ -25,6 +25,7 @@ const emit = defineEmits<{
   "set-autosave": [seconds: number];
   "export-vault": [];
   "import-vault": [];
+  "copy-diagnostics": [];
   "clear-cache": [];
   "check-updates": [];
   "set-update-mode": [mode: UpdateMode];
@@ -213,6 +214,9 @@ const arabicStack = computed(
       </button>
       <button class="ghost-button" :disabled="props.dataBusy" @click="emit('import-vault')">
         {{ t("importVault") }}
+      </button>
+      <button class="ghost-button" :disabled="props.dataBusy" @click="emit('copy-diagnostics')">
+        {{ t("copyDiagnostics") }}
       </button>
       <button class="ghost-button" :disabled="props.dataBusy" @click="emit('clear-cache')">
         {{ t("clearCache") }}

@@ -1,5 +1,6 @@
 import { computed, nextTick, ref, type Ref } from "vue";
 import { api } from "../api";
+import { copyText } from "../lib/clipboard";
 import { normalizeRelative } from "../lib/links";
 import { ancestorsOf } from "../lib/tree";
 import type { TreeNode as TreeNodeData } from "../lib/tree";
@@ -338,23 +339,11 @@ export function useExplorer(deps: ExplorerDeps) {
     closeExplorerMenu();
     if (!node) return;
     const path = node.note?.path ?? absoluteVaultPath(node.path);
-    try {
-      await navigator.clipboard.writeText(path);
-      deps.notify(deps.t("pathCopied"), "success");
-    } catch {
-      const area = document.createElement("textarea");
-      area.value = path;
-      area.style.position = "fixed";
-      area.style.opacity = "0";
-      document.body.append(area);
-      area.select();
-      const copied = document.execCommand("copy");
-      area.remove();
-      deps.notify(
-        copied ? deps.t("pathCopied") : deps.t("copyFailed"),
-        copied ? "success" : "error",
-      );
-    }
+    const copied = await copyText(path);
+    deps.notify(
+      copied ? deps.t("pathCopied") : deps.t("copyFailed"),
+      copied ? "success" : "error",
+    );
   }
 
   function menuDelete() {

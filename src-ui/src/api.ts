@@ -60,6 +60,7 @@ export const api = {
   backlinks: (path: string) => invoke<NoteMeta[]>("backlinks", { path }),
   unresolvedLinks: (path: string) =>
     invoke<UnresolvedLink[]>("unresolved_links", { path }),
+  diagnostics: () => invoke<string>("diagnostics"),
   readSettings: () => invoke<UiSettings | null>("read_settings"),
   writeSettings: (settings: UiSettings) =>
     invoke<void>("write_settings", { settings }),

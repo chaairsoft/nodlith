@@ -1,6 +1,7 @@
 import type { Ref } from "vue";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
+import { copyText } from "../lib/clipboard";
 import type { MessageKey } from "../lib/i18n";
 import type {
   GraphData,
@@ -88,6 +89,27 @@ export function useAppCommands(deps: AppCommandsDeps) {
     }
   }
 
+  /**
+   * Copy the version, platform, webview, vault path, and log tail. The backend
+   * builds the report so note content never reaches this string.
+   */
+  async function copyDiagnostics() {
+    if (deps.dataBusy.value) return;
+    deps.dataBusy.value = true;
+    try {
+      const text = await api.diagnostics();
+      const copied = await copyText(text);
+      deps.notify(
+        copied ? deps.t("diagnosticsCopied") : deps.t("copyFailed"),
+        copied ? "success" : "error",
+      );
+    } catch (error) {
+      deps.notify(deps.errorMessage(error), "error");
+    } finally {
+      deps.dataBusy.value = false;
+    }
+  }
+
   async function resetSettings() {
     try {
       const defaults = await api.resetSettings();
@@ -150,6 +172,7 @@ export function useAppCommands(deps: AppCommandsDeps) {
   return {
     exportVaultArchive,
     importVaultArchive,
+    copyDiagnostics,
     resetSettings,
     clearCache,
     saveAllAndQuit,

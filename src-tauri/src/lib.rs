@@ -1,7 +1,36 @@
 mod backend;
+mod diagnostics;
 mod updater;
 
 use tauri::Emitter;
+
+/// Keep one bounded log file in the app log directory.
+///
+/// The log is useful in a diagnostics report but must never grow without a
+/// limit, so the plugin rotates it away once it reaches the size cap.
+fn setup_logging(app: &mut tauri::App) -> tauri::Result<()> {
+    use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
+
+    app.handle().plugin(
+        tauri_plugin_log::Builder::default()
+            .level(log::LevelFilter::Info)
+            .rotation_strategy(RotationStrategy::KeepOne)
+            .max_file_size(diagnostics::LOG_MAX_FILE_SIZE)
+            .target(Target::new(TargetKind::LogDir {
+                file_name: Some(diagnostics::LOG_FILE_NAME.to_string()),
+            }))
+            .target(Target::new(TargetKind::Stdout))
+            .build(),
+    )?;
+
+    log::info!(
+        "Nodlith {} started on {} ({})",
+        app.package_info().version,
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    Ok(())
+}
 
 /// Native macOS menu.
 ///
@@ -116,6 +145,7 @@ pub fn run() {
             backend::read_settings,
             backend::write_settings,
             backend::reset_settings,
+            backend::diagnostics,
             backend::updater_ready,
             backend::read_session,
             backend::write_session,
@@ -136,13 +166,7 @@ pub fn run() {
             if cfg!(target_os = "macos") {
                 setup_native_menu(app)?;
             }
-            if cfg!(debug_assertions) {
-                app.handle().plugin(
-                    tauri_plugin_log::Builder::default()
-                        .level(log::LevelFilter::Info)
-                        .build(),
-                )?;
-            }
+            setup_logging(app)?;
             Ok(())
         })
         .run(tauri::generate_context!())

@@ -580,6 +580,34 @@ pub fn write_settings(app: AppHandle, settings: Settings) -> Result<(), RuntimeE
         })
 }
 
+/// A plain-text report for a bug report: version, platform, webview, vault
+/// path, and the tail of the rotating log. Note content is never included.
+#[tauri::command]
+pub fn diagnostics(
+    app: AppHandle,
+    state: State<'_, SharedWorkspace>,
+) -> Result<String, RuntimeError> {
+    let log_directory = app
+        .path()
+        .app_log_dir()
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })?;
+    let log_tail = crate::diagnostics::read_log_tail(&log_directory)
+        .unwrap_or_else(|| "(no log file yet)".to_string());
+    let vault = state.lock()?.root().map(Path::to_path_buf);
+    let webview = tauri::webview_version().unwrap_or_else(|_| "unknown".to_string());
+
+    Ok(crate::diagnostics::report(
+        &app.package_info().version.to_string(),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        &webview,
+        vault.as_deref(),
+        &log_tail,
+    ))
+}
+
 /// Restore every persisted setting to its default value.
 ///
 /// The vault, notes, and trash are untouched; only `settings.ron` is rewritten.

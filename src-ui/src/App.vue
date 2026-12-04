@@ -226,6 +226,7 @@ const {
   saveAllAndCloseVault,
   exportVaultArchive,
   importVaultArchive,
+  copyDiagnostics,
   resetSettings,
   clearCache,
   saveAllAndQuit,
@@ -475,6 +476,7 @@ function isTauriRuntime(): boolean {
       @set-autosave="setAutosaveSeconds"
       @export-vault="exportVaultArchive"
       @import-vault="importVaultArchive"
+      @copy-diagnostics="copyDiagnostics"
       @clear-cache="clearCache"
       @close-inspector="inspectorOpen = false"
       @open-updates="openUpdateDialog"

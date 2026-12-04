@@ -107,6 +107,7 @@ const mocks = vi.hoisted(() => {
       graph: vi.fn(async () => ({ nodes: [], edges: [] })),
       backlinks: vi.fn(async () => []),
       unresolvedLinks: vi.fn(async () => []),
+      diagnostics: vi.fn(async () => "Version: 0.4.0"),
       readSettings: vi.fn(async () => null),
       writeSettings: vi.fn(async () => {}),
       resetSettings: vi.fn(async () => ({})),
@@ -202,6 +203,7 @@ describe("App note lifecycle", () => {
     mocks.api.readSettings.mockResolvedValue(null);
     mocks.api.readRecovery.mockResolvedValue(null);
     mocks.api.undoLast.mockResolvedValue(null);
+    mocks.api.diagnostics.mockResolvedValue("Version: 0.4.0");
   });
 
   afterEach(() => {
@@ -239,6 +241,36 @@ describe("App note lifecycle", () => {
 
     expect(mocks.api.undoLast).toHaveBeenCalledTimes(1);
     expect(wrapper.text()).toContain("Nothing to undo.");
+
+    wrapper.unmount();
+  });
+
+  it("copies diagnostics from Settings", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const wrapper = await mountApp();
+
+    const settings = wrapper
+      .findAll(".nav-row")
+      .find((button) => button.text().includes("Settings"));
+    await settings!.trigger("click");
+    await settle();
+
+    const copy = buttonWithText(
+      wrapper,
+      ".settings-actions button",
+      "Copy diagnostics",
+    );
+    expect(copy).toBeDefined();
+    await copy!.trigger("click");
+    await settle();
+
+    expect(mocks.api.diagnostics).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith("Version: 0.4.0");
+    expect(wrapper.text()).toContain("Diagnostics copied.");
 
     wrapper.unmount();
   });

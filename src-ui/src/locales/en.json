@@ -141,6 +141,8 @@
   "dataSettingsHint": "Clear cached previews and rebuild the index, or restore every setting to its default.",
   "clearCache": "Clear cache",
   "cacheCleared": "Cache cleared and the index rebuilt.",
+  "copyDiagnostics": "Copy diagnostics",
+  "diagnosticsCopied": "Diagnostics copied.",
   "resetSettings": "Reset settings",
   "resetSettingsHint": "Theme, language, fonts, and panel sizes return to defaults. Notes and vault files are not touched.",
   "settingsReset": "Settings restored to defaults.",
