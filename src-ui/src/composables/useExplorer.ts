@@ -1,5 +1,6 @@
 import { computed, nextTick, ref, type Ref } from "vue";
 import { api } from "../api";
+import { copyText } from "../lib/clipboard";
 import { normalizeRelative } from "../lib/links";
 import { ancestorsOf } from "../lib/tree";
 import type { TreeNode as TreeNodeData } from "../lib/tree";
@@ -45,6 +46,8 @@ export function useExplorer(deps: ExplorerDeps) {
     truncated,
     readOnly,
     conflict,
+    canUndo,
+    canRedo,
     backlinks,
     unresolved,
     buffers,
@@ -338,23 +341,11 @@ export function useExplorer(deps: ExplorerDeps) {
     closeExplorerMenu();
     if (!node) return;
     const path = node.note?.path ?? absoluteVaultPath(node.path);
-    try {
-      await navigator.clipboard.writeText(path);
-      deps.notify(deps.t("pathCopied"), "success");
-    } catch {
-      const area = document.createElement("textarea");
-      area.value = path;
-      area.style.position = "fixed";
-      area.style.opacity = "0";
-      document.body.append(area);
-      area.select();
-      const copied = document.execCommand("copy");
-      area.remove();
-      deps.notify(
-        copied ? deps.t("pathCopied") : deps.t("copyFailed"),
-        copied ? "success" : "error",
-      );
-    }
+    const copied = await copyText(path);
+    deps.notify(
+      copied ? deps.t("pathCopied") : deps.t("copyFailed"),
+      copied ? "success" : "error",
+    );
   }
 
   function menuDelete() {
@@ -430,6 +421,13 @@ export function useExplorer(deps: ExplorerDeps) {
       const summary = await api.openVault(root);
       vault.value = summary;
       notes.value = summary.notes;
+      try {
+        const history = await api.historyState();
+        canUndo.value = history.canUndo;
+        canRedo.value = history.canRedo;
+      } catch {
+        // History is a convenience; a failed read must not break the refresh.
+      }
 
       const existing = new Set(summary.notes.map((note) => note.path));
       let removed = 0;
@@ -601,6 +599,77 @@ export function useExplorer(deps: ExplorerDeps) {
     }
   }
 
+  /**
+   * Reverse the last delete, rename, or move. Dirty buffers are saved first
+   * because a rename or move remaps open tabs onto the restored paths.
+   */
+  async function undoLast(): Promise<boolean> {
+    if (deps.dirtyAny.value && !(await deps.saveAllBuffers())) return false;
+    try {
+      const outcome = await api.undoLast();
+      if (!outcome) {
+        deps.notify(deps.t("nothingToUndo"));
+        return false;
+      }
+      if (
+        (outcome.kind === "rename" || outcome.kind === "move") &&
+        outcome.fromPath &&
+        outcome.toPath
+      ) {
+        remapOpenEntries(outcome.fromPath, outcome.toPath, outcome.isDir);
+      }
+      await refreshVault();
+      await reloadOpenBuffers();
+      if (outcome.kind === "delete") {
+        if (deps.view.value === "trash") await deps.loadTrash();
+        deps.notify(deps.t("undoDeleted"), "success");
+      } else if (outcome.kind === "rename") {
+        deps.notify(deps.t("undoRenamed"), "success");
+      } else {
+        deps.notify(deps.t("undoMoved"), "success");
+      }
+      return true;
+    } catch (error) {
+      deps.notify(deps.errorMessage(error), "error");
+      return false;
+    }
+  }
+
+  /**
+   * Apply the last undone operation again. A redo delete closes its tabs just
+   * like a new delete; rename and move remap their open tabs onto the new path.
+   */
+  async function redoLast(): Promise<boolean> {
+    if (deps.dirtyAny.value && !(await deps.saveAllBuffers())) return false;
+    try {
+      const outcome = await api.redoLast();
+      if (!outcome) {
+        deps.notify(deps.t("nothingToRedo"));
+        return false;
+      }
+      if (outcome.kind === "delete" && outcome.fromPath) {
+        if (outcome.isDir) forgetPrefix(outcome.fromPath);
+        else forgetEntry(outcome.fromPath);
+      } else if (outcome.fromPath && outcome.toPath) {
+        remapOpenEntries(outcome.fromPath, outcome.toPath, outcome.isDir);
+      }
+      await refreshVault();
+      await reloadOpenBuffers();
+      if (outcome.kind === "delete") {
+        if (deps.view.value === "trash") await deps.loadTrash();
+        deps.notify(deps.t("redoDeleted"), "success");
+      } else if (outcome.kind === "rename") {
+        deps.notify(deps.t("redoRenamed"), "success");
+      } else {
+        deps.notify(deps.t("redoMoved"), "success");
+      }
+      return true;
+    } catch (error) {
+      deps.notify(deps.errorMessage(error), "error");
+      return false;
+    }
+  }
+
   async function revealActiveNote() {
     const note = active.value;
     if (!note) return;
@@ -669,6 +738,10 @@ export function useExplorer(deps: ExplorerDeps) {
     remapOpenEntries,
     reloadOpenBuffers,
     confirmRename,
+    undoLast,
+    redoLast,
+    canUndo,
+    canRedo,
     revealActiveNote,
     collapseAllFolders,
     toggleDir,

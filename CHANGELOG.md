@@ -6,6 +6,19 @@ in-app update dialog displays.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
+### Added
+
+- Undo and redo for deleting, renaming, and moving notes and folders.
+  Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z outside the editor, or the toolbar buttons,
+  step through the history and reverse or reapply link rewrites. An existing
+  path is never overwritten, a new operation clears redo, and a clear message
+  reports a conflict or a vanished entry.
+- Settings → Data → Copy diagnostics copies the version, OS, WebView version,
+  vault path, and the tail of a size-capped rotating log for bug reports. The
+  report contains no note content and sends no telemetry.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added

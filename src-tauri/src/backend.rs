@@ -5,7 +5,9 @@ use nodlith_core::dto::{
     GraphDto, NoteDocumentDto, NoteSummaryDto, SavedNoteDto, SearchHitDto, TagGroupDto,
     UnresolvedLinkDto, VaultSummaryDto,
 };
-use nodlith_runtime::{RuntimeError, SharedWorkspace, TrashEntryDto};
+use nodlith_runtime::{
+    HistoryStateDto, RuntimeError, SharedWorkspace, TrashEntryDto, UndoOutcomeDto,
+};
 use nodlith_settings::{Recovery, RecoveryStore, Session, SessionStore, Settings, SettingsStore};
 use nodlith_storage::archive::{self, ExportSummary, ImportSummary};
 use nodlith_storage::watcher::{VaultEvent, VaultWatcher};
@@ -260,6 +262,29 @@ pub fn rename_entry(
     name: String,
 ) -> Result<String, RuntimeError> {
     state.lock()?.rename_entry(Path::new(&path), &name)
+}
+
+#[tauri::command]
+pub fn undo_last(
+    app: AppHandle,
+    state: State<'_, SharedWorkspace>,
+) -> Result<Option<UndoOutcomeDto>, RuntimeError> {
+    let trash = trash_root(&app)?;
+    state.lock()?.undo_last(&trash)
+}
+
+#[tauri::command]
+pub fn redo_last(
+    app: AppHandle,
+    state: State<'_, SharedWorkspace>,
+) -> Result<Option<UndoOutcomeDto>, RuntimeError> {
+    let trash = trash_root(&app)?;
+    state.lock()?.redo_last(&trash)
+}
+
+#[tauri::command]
+pub fn history_state(state: State<'_, SharedWorkspace>) -> Result<HistoryStateDto, RuntimeError> {
+    Ok(state.lock()?.history_state())
 }
 
 fn trash_root(app: &AppHandle) -> Result<PathBuf, RuntimeError> {
@@ -569,6 +594,34 @@ pub fn write_settings(app: AppHandle, settings: Settings) -> Result<(), RuntimeE
         .map_err(|error| RuntimeError::Internal {
             detail: error.to_string(),
         })
+}
+
+/// A plain-text report for a bug report: version, platform, webview, vault
+/// path, and the tail of the rotating log. Note content is never included.
+#[tauri::command]
+pub fn diagnostics(
+    app: AppHandle,
+    state: State<'_, SharedWorkspace>,
+) -> Result<String, RuntimeError> {
+    let log_directory = app
+        .path()
+        .app_log_dir()
+        .map_err(|error| RuntimeError::Internal {
+            detail: error.to_string(),
+        })?;
+    let log_tail = crate::diagnostics::read_log_tail(&log_directory)
+        .unwrap_or_else(|| "(no log file yet)".to_string());
+    let vault = state.lock()?.root().map(Path::to_path_buf);
+    let webview = tauri::webview_version().unwrap_or_else(|_| "unknown".to_string());
+
+    Ok(crate::diagnostics::report(
+        &app.package_info().version.to_string(),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        &webview,
+        vault.as_deref(),
+        &log_tail,
+    ))
 }
 
 /// Restore every persisted setting to its default value.

@@ -111,7 +111,8 @@ export function useAppServices(deps: AppServicesDeps) {
     detachAppearance,
     isTauri,
   } = deps;
-  const { vault, notes, expanded, active, tabs, mode, noteModes } = workspace;
+  const { vault, notes, expanded, active, tabs, mode, noteModes, canRedo } =
+    workspace;
 
   // Declared before the units that call them back; each callback runs only
   // after setup, so the forward references resolve by then.
@@ -276,6 +277,7 @@ export function useAppServices(deps: AppServicesDeps) {
     notes,
     vault,
     expanded,
+    canRedo,
     view,
     modal,
     notify,
@@ -304,6 +306,8 @@ export function useAppServices(deps: AppServicesDeps) {
     modal,
     pendingClose,
     save: notesApi.save,
+    undo: explorer.undoLast,
+    redo: explorer.redoLast,
     closeTab: notesApi.closeTab,
     pickVault: () => vaultApi.pickVault(),
     openNewNote: explorer.openNewNote,

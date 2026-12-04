@@ -1,7 +1,7 @@
 {
   "name": "nodlith",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "scripts": {
     "ui:dev": "npm --prefix src-ui run dev",
     "ui:build": "npm --prefix src-ui run build",

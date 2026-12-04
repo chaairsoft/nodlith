@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
   GraphData,
+  HistoryState,
   NoteContent,
   UnresolvedLink,
   NoteMeta,
@@ -13,6 +14,7 @@ import type {
   TagGroup,
   TrashEntry,
   UiSettings,
+  UndoOutcome,
   UpdateCheck,
   UpdateProgress,
   VaultSummary,
@@ -45,6 +47,9 @@ export const api = {
     invoke<string>("move_entry", { path, destination }),
   renameEntry: (path: string, name: string) =>
     invoke<string>("rename_entry", { path, name }),
+  undoLast: () => invoke<UndoOutcome | null>("undo_last"),
+  redoLast: () => invoke<UndoOutcome | null>("redo_last"),
+  historyState: () => invoke<HistoryState>("history_state"),
   trashFolder: (path: string) => invoke<TrashEntry>("trash_folder", { path }),
   listTrash: () => invoke<TrashEntry[]>("list_trash"),
   restoreTrash: (id: string) => invoke<string>("restore_trash", { id }),
@@ -58,6 +63,7 @@ export const api = {
   backlinks: (path: string) => invoke<NoteMeta[]>("backlinks", { path }),
   unresolvedLinks: (path: string) =>
     invoke<UnresolvedLink[]>("unresolved_links", { path }),
+  diagnostics: () => invoke<string>("diagnostics"),
   readSettings: () => invoke<UiSettings | null>("read_settings"),
   writeSettings: (settings: UiSettings) =>
     invoke<void>("write_settings", { settings }),

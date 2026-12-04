@@ -93,7 +93,7 @@ const {
 const modal = ref<Modal>(null);
 const pendingClose = ref<NoteMeta | null>(null);
 
-const appVersion = ref("0.4.0");
+const appVersion = ref("0.5.0");
 const updaterSupported = ref(false);
 const updateMode = ref<UpdateMode>("off");
 const autosaveSeconds = ref(0);
@@ -137,6 +137,9 @@ const {
   refreshVault,
   confirmDelete,
   confirmRename,
+  undoLast,
+  redoLast,
+  canRedo,
   revealActiveNote,
   collapseAllFolders,
   toggleDir,
@@ -225,6 +228,7 @@ const {
   saveAllAndCloseVault,
   exportVaultArchive,
   importVaultArchive,
+  copyDiagnostics,
   resetSettings,
   clearCache,
   saveAllAndQuit,
@@ -318,6 +322,8 @@ function errorMessage(error: unknown): string {
       return `Already exists: ${err.path}`;
     case "noteNameInvalid":
       return err.reason;
+    case "undoUnavailable":
+      return err.reason;
     case "io":
       return `${err.path}: ${err.detail}`;
     case "internal":
@@ -352,6 +358,7 @@ function isTauriRuntime(): boolean {
       :vault-name="vault?.name || ''"
       :active-title="active?.title || ''"
       :has-vault="Boolean(vault)"
+      :can-redo="canRedo"
       :update-status="updateStatus"
       :update-banner-dismissed="updateBannerDismissed"
       :pending-update-version="pendingUpdateInfo?.version ?? ''"
@@ -359,6 +366,8 @@ function isTauriRuntime(): boolean {
       @open-quick-open="openQuickOpen()"
       @new-note="openNewNote"
       @new-folder="openNewFolder(null)"
+      @undo="undoLast"
+      @redo="redoLast"
       @pick-vault="pickVault"
       @toggle-language="toggleLanguage"
       @toggle-theme="toggleTheme"
@@ -471,6 +480,7 @@ function isTauriRuntime(): boolean {
       @set-autosave="setAutosaveSeconds"
       @export-vault="exportVaultArchive"
       @import-vault="importVaultArchive"
+      @copy-diagnostics="copyDiagnostics"
       @clear-cache="clearCache"
       @close-inspector="inspectorOpen = false"
       @open-updates="openUpdateDialog"
