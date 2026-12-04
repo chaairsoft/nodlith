@@ -93,7 +93,7 @@ const {
 const modal = ref<Modal>(null);
 const pendingClose = ref<NoteMeta | null>(null);
 
-const appVersion = ref("0.4.0");
+const appVersion = ref("0.5.0");
 const updaterSupported = ref(false);
 const updateMode = ref<UpdateMode>("off");
 const autosaveSeconds = ref(0);
