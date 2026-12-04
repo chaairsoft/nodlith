@@ -181,10 +181,14 @@ impl Workspace {
         let vault = filesystem::scan_vault(&root)?;
         let index = filesystem::index::build_index(&root, &vault.files);
         let summary = vault_summary(&vault);
+        // A refresh reopens the same vault and must keep its undo history.
+        let different_vault = self.root.as_deref() != Some(root.as_path());
         self.root = Some(root);
         self.vault = Some(vault);
         self.index = Some(index);
-        self.journal.clear();
+        if different_vault {
+            self.journal.clear();
+        }
         Ok(summary)
     }
 
@@ -1538,6 +1542,47 @@ mod tests {
         assert!(hello.contains("[[Second]]"));
 
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn refreshing_the_same_vault_keeps_the_undo_journal() {
+        let root = temp_vault();
+        let trash = root.join(".trash-test");
+        let mut workspace = Workspace::default();
+        workspace.open(&root).expect("open temp vault");
+
+        workspace
+            .rename_entry(&root.join("notes/hello.md"), "Renamed")
+            .expect("rename note");
+        // The interface calls open_vault again after every structure change.
+        workspace.open(&root).expect("refresh vault");
+
+        let outcome = workspace
+            .undo_last(&trash)
+            .expect("undo")
+            .expect("journal entry");
+        assert_eq!(outcome.kind, "rename");
+        assert!(root.join("notes/hello.md").is_file());
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn opening_a_different_vault_clears_the_undo_journal() {
+        let root = temp_vault();
+        let trash = root.join(".trash-test");
+        let mut workspace = Workspace::default();
+        workspace.open(&root).expect("open temp vault");
+        workspace
+            .rename_entry(&root.join("notes/hello.md"), "Renamed")
+            .expect("rename note");
+
+        let other = temp_vault();
+        workspace.open(&other).expect("open other vault");
+        assert!(workspace.undo_last(&trash).expect("undo").is_none());
+
+        let _ = std::fs::remove_dir_all(root);
+        let _ = std::fs::remove_dir_all(other);
     }
 
     #[test]
