@@ -7,7 +7,6 @@ import {
   ref,
   watch,
 } from "vue";
-import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import MarkdownEditor from "./components/editor/MarkdownEditor.vue";
 import AppTitlebar from "./components/layout/AppTitlebar.vue";
 import AppToolbar from "./components/layout/AppToolbar.vue";
@@ -24,7 +23,6 @@ import TrashView from "./components/views/TrashView.vue";
 import SettingsView from "./components/views/SettingsView.vue";
 import QuickOpenPalette from "./components/overlays/QuickOpenPalette.vue";
 import ToastStack from "./components/overlays/ToastStack.vue";
-import { api } from "./api";
 import { useUpdater } from "./composables/useUpdater";
 import { useToasts } from "./composables/useToasts";
 import { useSession } from "./composables/useSession";
@@ -41,6 +39,7 @@ import { useVault } from "./composables/useVault";
 import { useAppearance } from "./composables/useAppearance";
 import { useTabs } from "./composables/useTabs";
 import { useRecovery } from "./composables/useRecovery";
+import { useAppCommands } from "./composables/useAppCommands";
 import { buildTree } from "./lib/tree";
 import { contentQueryReady } from "./lib/search";
 import type {
@@ -540,50 +539,31 @@ const {
   saveAllBuffers,
 });
 
-async function exportVaultArchive() {
-  if (!vault.value || dataBusy.value) return;
-  const stamp = new Date().toISOString().slice(0, 10);
-  const destination = await saveDialog({
-    defaultPath: `${vault.value.name}-${stamp}.zip`,
-    filters: [{ name: "ZIP", extensions: ["zip"] }],
-  });
-  if (typeof destination !== "string") return;
-
-  dataBusy.value = true;
-  try {
-    const summary = await api.exportVault(destination);
-    setNotice(tFormat("exportDone", { count: summary.files }), "success");
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  } finally {
-    dataBusy.value = false;
-  }
-}
-
-async function importVaultArchive() {
-  if (dataBusy.value) return;
-  const archive = await openDialog({
-    multiple: false,
-    filters: [{ name: "ZIP", extensions: ["zip"] }],
-  });
-  if (typeof archive !== "string") return;
-
-  const destination = await openDialog({ directory: true, multiple: false });
-  if (typeof destination !== "string") return;
-
-  dataBusy.value = true;
-  try {
-    const summary = await api.importVault(archive, destination);
-    setNotice(
-      tFormat("importDone", { count: summary.files, path: summary.destination }),
-      "success",
-    );
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  } finally {
-    dataBusy.value = false;
-  }
-}
+const {
+  exportVaultArchive,
+  importVaultArchive,
+  resetSettings,
+  clearCache,
+  saveAllAndQuit,
+} = useAppCommands({
+  workspace,
+  dataBusy,
+  modal,
+  graph,
+  selectedGraphNode,
+  tagGroups,
+  searchResults,
+  trashEntries,
+  notify: setNotice,
+  t,
+  tFormat,
+  errorMessage,
+  applySettings,
+  releaseMediaUrls,
+  refreshVault,
+  saveAllBuffers,
+  quitApplication,
+});
 
 function requestResetSettings() {
   modal.value = "reset-settings";
@@ -614,47 +594,6 @@ function closeModalBackdrop() {
   pendingClose.value = null;
 }
 
-async function resetSettings() {
-  try {
-    const defaults = await api.resetSettings();
-    applySettings(defaults);
-    localStorage.setItem("nodlith.sidebarWidth", String(defaults.sidebarWidth));
-    localStorage.setItem("nodlith.inspectorWidth", String(defaults.inspectorWidth));
-    localStorage.setItem("nodlith.sidebarOpen", String(defaults.sidebarOpen));
-    localStorage.setItem("nodlith.inspectorOpen", String(defaults.inspectorOpen));
-    modal.value = null;
-    setNotice(t("settingsReset"), "success");
-  } catch (error) {
-    setNotice(errorMessage(error), "error");
-  }
-}
-
-/**
- * Drop in-memory caches and rebuild the index from disk. Unsaved edits live in
- * their buffers, so this never touches note content.
- */
-async function clearCache() {
-  releaseMediaUrls();
-  selectedGraphNode.value = null;
-  graph.value = { nodes: [], edges: [] };
-  tagGroups.value = [];
-  searchResults.value = [];
-  trashEntries.value = [];
-  backlinks.value = [];
-  unresolved.value = [];
-  await refreshVault();
-  const note = active.value;
-  if (note) {
-    try {
-      backlinks.value = await api.backlinks(note.path);
-      unresolved.value = await api.unresolvedLinks(note.path);
-    } catch {
-      // Keep the empty lists; the notice below is enough.
-    }
-  }
-  setNotice(t("cacheCleared"), "success");
-}
-
 function errorMessage(error: unknown): string {
   const err = error as AppError;
   if (!err || typeof err !== "object") return String(error);
@@ -683,12 +622,6 @@ function errorMessage(error: unknown): string {
       return err.detail;
     default:
       return String(error);
-  }
-}
-
-async function saveAllAndQuit() {
-  if (await saveAllBuffers()) {
-    await quitApplication();
   }
 }
 
